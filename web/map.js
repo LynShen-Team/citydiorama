@@ -26,8 +26,9 @@ $('subtitle').textContent = localized(meta, 'subtitle');
 document.title = `${title} · citydiorama`;
 
 // ---------- world ----------
-let pixel = hash.get('mode') !== 'real';
-try { if (!hash.has('mode') && localStorage.getItem('cdMode') === 'real') pixel = false; } catch { /* ignore */ }
+// realistic by default; pixel art is an option (remembered per browser)
+let pixel = hash.get('mode') === 'pixel';
+try { if (!hash.has('mode') && localStorage.getItem('cdLook') === 'pixel') pixel = true; } catch { /* ignore */ }
 const world = await new World($('viewer'), { mapBase: `${MAPS}/${mapId}`, pixel }).init();
 window.citydioramaWorld = world;
 const W = world.meta.widthM, H = world.meta.heightM;
@@ -48,7 +49,7 @@ $('modes').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   pixel = b.dataset.mode === 'pixel';
   pressed($('modes'), (x) => x === b);
-  try { localStorage.setItem('cdMode', pixel ? 'pixel' : 'real'); } catch { /* ignore */ }
+  try { localStorage.setItem('cdLook', pixel ? 'pixel' : 'real'); } catch { /* ignore */ }
   world.setPixel(pixel);
   writeHash();
 });
@@ -253,7 +254,7 @@ function writeHash() {
     yaw: ((world.yaw * 180) / Math.PI).toFixed(0), p: ((world.pitch * 180) / Math.PI).toFixed(0) });
   if (!live) h.set('t', hours.toFixed(2));
   if (weather !== 'clear') h.set('w', weather);
-  if (!pixel) h.set('mode', 'real');
+  if (pixel) h.set('mode', 'pixel');
   if (world.sel) h.set('b', String(world.sel));
   history.replaceState(null, '', `${location.pathname}${location.search}#${h}`);
 }

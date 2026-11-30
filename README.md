@@ -1,6 +1,6 @@
 # citydiorama
 
-**Turn any place into a pixel-art city model you can pan, zoom, click and share.** Pick a downtown, a campus or your
+**Turn any place into a live city sandbox you can pan, zoom, click and share.** Pick a downtown, a campus or your
 neighbourhood: citydiorama pulls OpenStreetMap buildings and heights and builds a miniature model of it, with sun
 and shadows, glass facades, street trees, parked and moving cars, lamps and zebra crossings. It renders the model
 block by block into one seamless deep-zoom map, and exports posters and fly-over videos.
@@ -22,7 +22,7 @@ block by block into one seamless deep-zoom map, and exports posters and fly-over
   world grid, so neighbouring blocks match pixel for pixel. Map size is limited by disk, not memory.
 - **Deep-zoom web viewer.** Drag and zoom like a map, from the whole district down to single windows and cars.
 - **Share the exact view.** Links keep the look and the view (`map.html?m=sf-downtown#style=night&x=…`).
-- **Pixel art or realistic.** Every map comes in a pixel-art version (4×4 art pixels, a 40-colour palette per look,
+- **Pixel art or realistic.** Every map can also be shown as pixel art (4×4 art pixels, a 40-colour palette per look,
   ordered dithering and dark outlines, all aligned to one global grid so blocks still match) and the realistic render
   underneath. One switch in the viewer.
 - **Click any building.** A card shows its name, type, height, floors, year, address and links to OpenStreetMap and
@@ -60,7 +60,7 @@ traffic (cars follow every OSM lane, with rush hours, congestion stats and headl
 cloudy, rain, storm, snow, fog), a 24-hour timeline you can play at 60× or 600×, and floating landmark labels.
 It renders the city live. The map is cut into 256 m chunks; only the chunks
 around the camera are downloaded and built, and new ones grow out of the ground as you pan, like a game world.
-The frame fills the whole window. Pixel mode renders at a third of the screen resolution and posterises it with a
+The frame fills the whole window and is realistic by default; the optional pixel mode renders at a third of the screen resolution and posterises it with a
 world-locked dither pattern and depth outlines; the sun, shadows, lit windows and street lamps follow the time
 slider continuously. Drag to pan, scroll or pinch to zoom, Q / E to rotate, click a building for its card.
 
