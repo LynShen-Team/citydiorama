@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>citydiorama — any place as a detailed city model</title>
+<meta name="description" content="Turn a downtown, a campus or your neighbourhood into a detailed city model you can pan, zoom and share. Built from OpenStreetMap data.">
+<link rel="icon" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }</script>
+</head>
+<body class="home">
+<nav class="nav">
+  <a class="wordmark" href="./">citydiorama</a>
+  <div class="links">
+    <a href="#wall" data-i18n="allCities">All cities</a>
+    <a href="cn.html" class="hide-sm" id="cnNav" hidden data-i18n="cnLive">Cities in China</a>
+    <a href="https://github.com/LynShen-Team/citydiorama" data-i18n="source">Source</a>
+  </div>
+</nav>
+
+<section class="hero">
+  <div id="heroMap" aria-hidden="true"></div>
+  <div class="hero-veil"></div>
+  <div class="hero-copy">
+    <div class="chip glass" id="chip"><span class="sun"></span><b id="clock">--:--</b><span id="phase"></span></div>
+    <h1 id="heroTitle" data-i18n-html="heroTitle"></h1>
+    <p class="lede" data-i18n="heroSub"></p>
+    <div class="cta">
+      <a class="btn solid" id="enter" href="map.html?m=sf-downtown"><span data-i18n="enter">Enter</span> <span id="enterCity"></span> →</a>
+      <a class="btn" href="#wall" data-i18n="allCities">All cities</a>
+    </div>
+  </div>
+  <div class="hero-city">
+    <div class="name" id="heroName"></div>
+    <div class="sub" id="heroSub"></div>
+    <div class="dots" id="heroDots"></div>
+  </div>
+</section>
+
+<section class="block" id="wall">
+  <div class="block-head">
+    <h2 data-i18n="wallTitle">Cities</h2>
+    <p data-i18n="wallSub"></p>
+  </div>
+  <div class="grid" id="grid"></div>
+  <a class="cn-card" href="cn.html" id="cnCard" hidden><span data-i18n="cnLive"></span><span>→</span></a>
+</section>
+
+<section class="block" id="make">
+  <div class="block-head">
+    <h2 data-i18n="makeTitle">Make your own</h2>
+    <p data-i18n="makeSub"></p>
+  </div>
+  <div class="make-grid">
+    <ol class="steps" id="steps"></ol>
+<pre><span class="c"># Node.js 20+ and Chromium</span>
+git clone https://github.com/LynShen-Team/citydiorama
+cd citydiorama && npm install
+node bin/citydiorama.mjs build --id kyoto \
+  --title "Kyoto" --place "Kyoto Station" --size 1500
+npm run serve   <span class="c"># http://127.0.0.1:8080/web/</span></pre>
+  </div>
+</section>
+
+<footer class="foot">
+  <span>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
+  <span>Made by LynShen-Team · <a href="https://github.com/LynShen-Team/citydiorama">GitHub</a></span>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
+<script type="module" src="home.js"></script>
+</body>
+</html>

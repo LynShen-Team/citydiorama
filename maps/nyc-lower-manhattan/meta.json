@@ -1,0 +1,44 @@
+{
+  "id": "nyc-lower-manhattan",
+  "title": "New York",
+  "bbox": [
+    40.7,
+    -74.02,
+    40.735,
+    -73.975
+  ],
+  "created": "2026-11-30",
+  "styles": [
+    "day",
+    "dusk",
+    "night",
+    "snow"
+  ],
+  "attribution": "© OpenStreetMap contributors",
+  "stats": {
+    "buildings": 11153,
+    "trees": 24608,
+    "widthM": 3797,
+    "heightM": 3869
+  },
+  "title_zh": "纽约",
+  "subtitle": "Lower Manhattan",
+  "subtitle_zh": "曼哈顿下城",
+  "start": [
+    0.27,
+    0.27,
+    0.25
+  ],
+  "hero": [
+    [
+      0.25,
+      0.24,
+      0.3
+    ],
+    [
+      0.33,
+      0.32,
+      0.36
+    ]
+  ]
+}

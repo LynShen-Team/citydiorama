@@ -1,0 +1,132 @@
+{
+  "maps": [
+    {
+      "id": "nyc-lower-manhattan",
+      "title": "New York",
+      "title_zh": "纽约",
+      "subtitle": "Lower Manhattan",
+      "subtitle_zh": "曼哈顿下城",
+      "hero": [
+        [
+          0.25,
+          0.24,
+          0.3
+        ],
+        [
+          0.33,
+          0.32,
+          0.36
+        ]
+      ],
+      "styles": [
+        "day",
+        "dusk",
+        "night",
+        "snow"
+      ],
+      "stats": {
+        "buildings": 11153,
+        "trees": 24608,
+        "widthM": 3797,
+        "heightM": 3869
+      },
+      "created": "2026-11-30"
+    },
+    {
+      "id": "paris-centre",
+      "title": "Paris",
+      "title_zh": "巴黎",
+      "subtitle": "Central Paris",
+      "subtitle_zh": "巴黎市中心",
+      "hero": [
+        [
+          0.52,
+          0.4,
+          0.3
+        ],
+        [
+          0.62,
+          0.36,
+          0.36
+        ]
+      ],
+      "styles": [
+        "day",
+        "dusk",
+        "night",
+        "snow"
+      ],
+      "stats": {
+        "buildings": 12848,
+        "trees": 19344,
+        "widthM": 3296,
+        "heightM": 2763
+      },
+      "created": "2026-11-30"
+    },
+    {
+      "id": "sf-downtown",
+      "title": "San Francisco",
+      "title_zh": "旧金山",
+      "subtitle": "Downtown, North Beach & SoMa",
+      "subtitle_zh": "市中心、北滩与南市场",
+      "hero": [
+        [
+          0.58,
+          0.57,
+          0.3
+        ],
+        [
+          0.66,
+          0.63,
+          0.36
+        ]
+      ],
+      "styles": [
+        "day",
+        "dusk",
+        "night",
+        "snow"
+      ],
+      "stats": {
+        "buildings": 14000,
+        "trees": 11394,
+        "widthM": 3959,
+        "heightM": 4311
+      },
+      "created": "2026-11-30"
+    },
+    {
+      "id": "tokyo-shinjuku",
+      "title": "Tokyo",
+      "title_zh": "东京",
+      "subtitle": "Shinjuku",
+      "subtitle_zh": "新宿",
+      "hero": [
+        [
+          0.33,
+          0.47,
+          0.3
+        ],
+        [
+          0.42,
+          0.53,
+          0.36
+        ]
+      ],
+      "styles": [
+        "day",
+        "dusk",
+        "night",
+        "snow"
+      ],
+      "stats": {
+        "buildings": 28644,
+        "trees": 24288,
+        "widthM": 3436,
+        "heightM": 3427
+      },
+      "created": "2026-11-30"
+    }
+  ]
+}
