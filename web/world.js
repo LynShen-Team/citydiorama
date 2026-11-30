@@ -452,7 +452,7 @@ export class World {
     this.U.uSnow.value = wx.snow;
     this.table.material.color.copy(new THREE.Color('#3d4a44').lerp(new THREE.Color('#e6e9ec'), wx.snow * 0.5));
     this.rain.visible = this.layers.weather && wx.rain > 0.05;
-    this.precipU.uOpacity.value = 0.22 * Math.min(1, wx.rain) * (L.lit > 0.7 ? 0.6 : 1);
+    this.precipU.uOpacity.value = 0.13 * Math.min(1, wx.rain) * (L.lit > 0.7 ? 0.6 : 1);
     this.flakes.visible = this.layers.weather && wx.flakes > 0.05;
     this.snowU.uOpacity.value = 0.85 * wx.flakes;
     this.light = L;

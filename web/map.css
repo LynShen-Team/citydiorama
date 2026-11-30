@@ -132,7 +132,7 @@ body.sandbox::after { content: ''; position: fixed; inset: 0; pointer-events: no
 .lbl.hidden { opacity: 0; pointer-events: none; }
 
 /* ---------- building card ---------- */
-body.sandbox .bcard { left: 24px; right: auto; top: calc(150px + env(safe-area-inset-top, 0px)); width: 300px; background: var(--p-bg); border-color: var(--p-line); color: var(--p-ink); }
+body.sandbox .bcard { left: 24px; right: auto; top: calc(176px + env(safe-area-inset-top, 0px)); width: 300px; background: var(--p-bg); border-color: var(--p-line); color: var(--p-ink); }
 body.sandbox .bcard h2 { color: #f4efe2; }
 body.sandbox .bcard .kicker, body.sandbox .bcard .alt, body.sandbox .bcard dt { color: var(--p-ink3); }
 body.sandbox .bcard dl > div { border-color: var(--p-line); }
