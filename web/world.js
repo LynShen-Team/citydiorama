@@ -330,7 +330,8 @@ export class World {
     this.rt?.dispose();
     const scale = this.pixel ? this.dpr * this.pixelSize : 1;
     const rw = Math.ceil((w * this.dpr) / scale), rh = Math.ceil((h * this.dpr) / scale);
-    this.rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+      samples: this.pixel ? 0 : 4 }); // realistic look gets 4× MSAA
     this.rt.depthTexture = new THREE.DepthTexture(rw, rh);
     this.rt.depthTexture.type = THREE.FloatType;
     this.post.uniforms.uRT.value.set(rw, rh);

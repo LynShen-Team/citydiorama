@@ -42,7 +42,7 @@ async function showCity(i) {
   if (gsap && !reducedMotion && hero.world) await gsap.to(el, { opacity: 0, duration: 0.7, ease: 'power2.in' });
   hero.tween?.kill();
   hero.world?.destroy();
-  hero.world = await new World(el, { mapBase: `${MAPS}/${m.id}`, pixel: true, interactive: false }).init();
+  hero.world = await new World(el, { mapBase: `${MAPS}/${m.id}`, pixel: false, interactive: false }).init();
   const w = hero.world, W = w.meta.widthM, H = w.meta.heightM;
   w.setHours(nowH());
   const [a, b] = m.hero || [[0.45, 0.45, 0.2], [0.55, 0.52, 0.26]];
