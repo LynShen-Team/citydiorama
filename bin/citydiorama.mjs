@@ -123,7 +123,7 @@ async function cmdGallery() {
     try {
       if (!(await fs.stat(path.join(dir, id))).isDirectory()) continue;
       const m = JSON.parse(await fs.readFile(path.join(dir, id, 'meta.json'), 'utf8'));
-      if (m.styles?.length) out.push({ id: m.id, title: m.title, title_zh: m.title_zh, subtitle: m.subtitle || '', subtitle_zh: m.subtitle_zh, styles: m.styles, image: m.image, stats: m.stats, created: m.created });
+      if (m.styles?.length) out.push({ id: m.id, title: m.title, title_zh: m.title_zh, subtitle: m.subtitle || '', subtitle_zh: m.subtitle_zh, hero: m.hero, styles: m.styles, image: m.image, stats: m.stats, created: m.created });
     } catch { /* not a map */ }
   }
   await fs.writeFile(path.join(dir, 'index.json'), JSON.stringify({ maps: out }, null, 2));
@@ -131,7 +131,11 @@ async function cmdGallery() {
 
 const run = {
   fetch: cmdFetch, scene: cmdScene, render: cmdRender, gallery: cmdGallery,
-  build: async () => { await cmdFetch(); await cmdScene(); await cmdRender(); },
+  build: async () => {
+    await cmdFetch(); await cmdScene();
+    const meta = await readMeta(o.id); meta.styles = ['day', 'dusk', 'night', 'snow']; await writeMeta(o.id, meta);
+    await cmdGallery();
+  },
   pick: cmdPick,
   pixel: cmdPixel,
   thumbs: async () => {

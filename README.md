@@ -53,6 +53,14 @@ node bin/citydiorama.mjs poster --id kyoto --style night
 node bin/citydiorama.mjs video  --id kyoto --style day --seconds 20   # needs ffmpeg
 ```
 
+## The viewer is a game-style renderer
+
+The web viewer renders the city live in your browser (three.js). The map is cut into 256 m chunks; only the chunks
+around the camera are downloaded and built, and new ones grow out of the ground as you pan, like a game world.
+The frame fills the whole window. Pixel mode renders at a third of the screen resolution and posterises it with a
+world-locked dither pattern and depth outlines; the sun, shadows, lit windows and street lamps follow the time
+slider continuously. Drag to pan, scroll or pinch to zoom, Q / E to rotate, click a building for its card.
+
 ## How it works
 
 ```

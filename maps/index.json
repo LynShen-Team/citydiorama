@@ -6,26 +6,29 @@
       "title_zh": "纽约",
       "subtitle": "Lower Manhattan",
       "subtitle_zh": "曼哈顿下城",
+      "hero": [
+        [
+          0.25,
+          0.24,
+          0.3
+        ],
+        [
+          0.33,
+          0.32,
+          0.36
+        ]
+      ],
       "styles": [
         "day",
         "dusk",
         "night",
-        "snow",
-        "px-day",
-        "px-dusk",
-        "px-night",
-        "px-snow"
+        "snow"
       ],
-      "image": {
-        "width": 14197,
-        "height": 11448,
-        "scale": 6
-      },
       "stats": {
-        "buildings": 1084,
-        "trees": 9015,
-        "widthM": 1688,
-        "heightM": 1658
+        "buildings": 11153,
+        "trees": 24608,
+        "widthM": 3797,
+        "heightM": 3869
       },
       "created": "2026-11-30"
     },
@@ -33,28 +36,31 @@
       "id": "paris-centre",
       "title": "Paris",
       "title_zh": "巴黎",
-      "subtitle": "Île de la Cité & the Louvre",
-      "subtitle_zh": "西岱岛与卢浮宫",
+      "subtitle": "Central Paris",
+      "subtitle_zh": "巴黎市中心",
+      "hero": [
+        [
+          0.52,
+          0.4,
+          0.3
+        ],
+        [
+          0.62,
+          0.36,
+          0.36
+        ]
+      ],
       "styles": [
         "day",
         "dusk",
         "night",
-        "snow",
-        "px-day",
-        "px-dusk",
-        "px-night",
-        "px-snow"
+        "snow"
       ],
-      "image": {
-        "width": 11844,
-        "height": 8349,
-        "scale": 6
-      },
       "stats": {
-        "buildings": 2859,
-        "trees": 3048,
-        "widthM": 1465,
-        "heightM": 1326
+        "buildings": 12848,
+        "trees": 19344,
+        "widthM": 3296,
+        "heightM": 2763
       },
       "created": "2026-11-30"
     },
@@ -62,28 +68,31 @@
       "id": "sf-downtown",
       "title": "San Francisco",
       "title_zh": "旧金山",
-      "subtitle": "Downtown & the Embarcadero",
-      "subtitle_zh": "市中心与内河码头",
+      "subtitle": "Downtown, North Beach & SoMa",
+      "subtitle_zh": "市中心、北滩与南市场",
+      "hero": [
+        [
+          0.58,
+          0.57,
+          0.3
+        ],
+        [
+          0.66,
+          0.63,
+          0.36
+        ]
+      ],
       "styles": [
         "day",
-        "night",
         "dusk",
-        "snow",
-        "px-day",
-        "px-night",
-        "px-dusk",
-        "px-snow"
+        "night",
+        "snow"
       ],
-      "image": {
-        "width": 17773,
-        "height": 13435,
-        "scale": 6
-      },
       "stats": {
-        "buildings": 3683,
-        "trees": 3085,
-        "widthM": 2199,
-        "heightM": 1990
+        "buildings": 14000,
+        "trees": 11394,
+        "widthM": 3959,
+        "heightM": 4311
       },
       "created": "2026-11-30"
     },
@@ -91,28 +100,31 @@
       "id": "tokyo-shinjuku",
       "title": "Tokyo",
       "title_zh": "东京",
-      "subtitle": "Nishi-Shinjuku",
-      "subtitle_zh": "西新宿",
+      "subtitle": "Shinjuku",
+      "subtitle_zh": "新宿",
+      "hero": [
+        [
+          0.33,
+          0.47,
+          0.3
+        ],
+        [
+          0.42,
+          0.53,
+          0.36
+        ]
+      ],
       "styles": [
         "day",
         "dusk",
         "night",
-        "snow",
-        "px-day",
-        "px-dusk",
-        "px-night",
-        "px-snow"
+        "snow"
       ],
-      "image": {
-        "width": 14324,
-        "height": 10687,
-        "scale": 6
-      },
       "stats": {
-        "buildings": 4398,
-        "trees": 4662,
-        "widthM": 1718,
-        "heightM": 1658
+        "buildings": 28644,
+        "trees": 24288,
+        "widthM": 3436,
+        "heightM": 3427
       },
       "created": "2026-11-30"
     }

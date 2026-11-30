@@ -153,6 +153,9 @@ class Raster {
   }
   thickLine(pts, width, v, arr = this.a, joins = true) {
     const hw = width / 2;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+    if (x1 + hw < this.ox || x0 - hw > this.ox + this.w * this.res || y1 + hw < this.oy || y0 - hw > this.oy + this.h * this.res) return;
     for (let i = 0; i + 1 < pts.length; i++) {
       const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
       const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1;
@@ -224,7 +227,7 @@ const ROAD_WIDTH = {
 };
 const PATHS = new Set(['footway', 'path', 'cycleway', 'steps', 'bridleway', 'track', 'corridor']);
 
-export const CHUNK = 2048; // ground chunk size in cells (512 m at 0.25 m)
+export const CHUNK = 1024; // chunk size in ground cells (256 m at 0.25 m)
 
 const CAR_COLORS = 10; // palette size in the renderer
 
@@ -594,6 +597,33 @@ export async function buildScene(osm, bbox, outDir) {
         .toFile(path.join(outDir, 'ground', `${cx}_${cy}.png`));
     }
   }
+
+  // ---------- per-chunk object files for the live viewer ----------
+  const CM = CHUNK * RES;
+  const buckets = new Map();
+  const bucket = (x, y) => {
+    const k = `${Math.min(chunksX - 1, Math.max(0, Math.floor(x / CM)))}_${Math.min(chunksY - 1, Math.max(0, Math.floor(y / CM)))}`;
+    if (!buckets.has(k)) buckets.set(k, { buildings: [], roofProps: [], trees: [], cars: [], lamps: [] });
+    return buckets.get(k);
+  };
+  buildings.forEach((b, i) => {
+    b.id = i + 1;
+    let cx = 0, cy = 0;
+    for (const [x, y] of b.r[0]) { cx += x; cy += y; }
+    bucket(cx / b.r[0].length, cy / b.r[0].length).buildings.push(b);
+  });
+  for (const p of roofProps) bucket(p[0], p[1]).roofProps.push(p);
+  for (const t of treeList) bucket(t[0], t[1]).trees.push(t);
+  for (const c of cars) bucket(c[0], c[1]).cars.push(c);
+  for (const l of lamps) bucket(l[0], l[1]).lamps.push(l);
+  await fs.rm(path.join(outDir, 'chunks'), { recursive: true, force: true });
+  await fs.mkdir(path.join(outDir, 'chunks'), { recursive: true });
+  for (const [k, v] of buckets) await fs.writeFile(path.join(outDir, 'chunks', `${k}.json`), JSON.stringify(v));
+  const maxH = buildings.reduce((m, b) => Math.max(m, b.h), 0);
+  await fs.writeFile(path.join(outDir, 'world.json'), JSON.stringify({
+    version: 3, widthM: +W.toFixed(2), heightM: +H.toFixed(2), res: RES, chunk: CHUNK, chunkM: CM, chunksX, chunksY, maxH,
+    chunks: [...buckets.keys()], attribution: '© OpenStreetMap contributors',
+  }));
 
   const scene = {
     version: 2,

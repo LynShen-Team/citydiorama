@@ -1,7 +1,7 @@
-/* global OpenSeadragon, ScrollTrigger */
+/* global ScrollTrigger */
 import { MAPS, t, ZH, applyI18n, localized, reducedMotion, gsap } from './common.js';
 import { hoursNow, weightsAt, dominant, backgroundFor, isDark, phaseLabel, clockText } from './time.js';
-import { TimeLayers } from './layers.js';
+import { World } from './world.js';
 
 const $ = (id) => document.getElementById(id);
 applyI18n();
@@ -25,58 +25,39 @@ function paintTime() {
   document.documentElement.style.setProperty('--sun', SUN[dominant(weights)]);
 }
 paintTime();
-setInterval(() => { paintTime(); hero.layers?.set(weights); }, 30000);
+setInterval(() => { paintTime(); hero.world?.setHours(nowH()); }, 30000);
 
 // ---------- maps ----------
 const { maps = [] } = await fetch(`${MAPS}/index.json`).then((r) => r.json()).catch(() => ({}));
 const ORDER = ['sf-downtown', 'nyc-lower-manhattan', 'tokyo-shinjuku', 'paris-centre'];
 maps.sort((a, b) => (ORDER.indexOf(a.id) + 1 || 99) - (ORDER.indexOf(b.id) + 1 || 99));
 
-// ---------- hero: a slow camera drift over each city, matched to the time of day ----------
-const DEFAULT_SHOT = [[0.44, 0.44, 2.6], [0.56, 0.48, 3.1]];
-const hero = { i: 0, viewer: null, layers: null, tween: null };
-
-function heroViewer() {
-  return OpenSeadragon({
-    element: $('heroMap'), drawer: 'canvas', showNavigationControl: false, mouseNavEnabled: false, animationTime: 0,
-    blendTime: 0.4, immediateRender: false, visibilityRatio: 0, minZoomImageRatio: 0.1, maxZoomPixelRatio: 3,
-    crossOriginPolicy: 'Anonymous', preserveImageSizeOnResize: true,
-  });
-}
-
-function setView(v, x, y, z) {
-  const it = hero.layers.anyItem();
-  if (!it) return;
-  const aspect = it.source.dimensions.y / it.source.dimensions.x;
-  v.viewport.panTo(new OpenSeadragon.Point(x, y * aspect), true);
-  v.viewport.zoomTo(v.viewport.getHomeZoom() * z, null, true);
-}
+// ---------- hero: the live city, drifting slowly, lit for the current time ----------
+const hero = { i: 0, world: null, tween: null };
 
 async function showCity(i) {
   const m = maps[i];
   hero.i = i;
   const el = $('heroMap');
-  if (gsap && !reducedMotion && hero.viewer) await gsap.to(el, { opacity: 0, duration: 0.7, ease: 'power2.in' });
-  if (!hero.viewer) hero.viewer = heroViewer();
-  hero.viewer.world.removeAll();
-  hero.layers = new TimeLayers(hero.viewer, m.id, m.styles, { pixel: true });
-  hero.viewer.drawer?.setImageSmoothingEnabled?.(!hero.layers.prefix);
-  await hero.layers.set(weights, { animate: false });
-  const [a, b] = m.heroShot || DEFAULT_SHOT;
-  setView(hero.viewer, ...a);
+  if (gsap && !reducedMotion && hero.world) await gsap.to(el, { opacity: 0, duration: 0.7, ease: 'power2.in' });
+  hero.tween?.kill();
+  hero.world?.destroy();
+  hero.world = await new World(el, { mapBase: `${MAPS}/${m.id}`, pixel: true, interactive: false }).init();
+  const w = hero.world, W = w.meta.widthM, H = w.meta.heightM;
+  w.setHours(nowH());
+  const [a, b] = m.hero || [[0.45, 0.45, 0.3], [0.55, 0.52, 0.36]];
+  const cam = { x: a[0] * W, y: a[1] * H, z: a[2] };
+  w.target.set(cam.x, cam.y); w.mpp = cam.z;
   $('heroName').textContent = localized(m, 'title');
   $('heroSub').textContent = localized(m, 'subtitle');
   $('enterCity').textContent = localized(m, 'title');
   $('enter').href = `map.html?m=${encodeURIComponent(m.id)}`;
   [...$('heroDots').children].forEach((d, j) => gsap?.set(d.firstChild, { scaleX: j < i ? 1 : 0 }));
-  await new Promise((r) => hero.viewer.world.getItemAt(0)?.getFullyLoaded() ? r() : setTimeout(r, 900));
   if (!gsap || reducedMotion) { el.style.opacity = 1; return; }
-  gsap.to(el, { opacity: 1, duration: 1.2, ease: 'power2.out' });
-  const cam = { x: a[0], y: a[1], z: a[2] };
-  const DUR = 13;
-  hero.tween?.kill();
+  gsap.to(el, { opacity: 1, duration: 1.2, ease: 'power2.out', delay: 0.3 });
+  const DUR = 14;
   hero.tween = gsap.timeline({ onComplete: () => showCity((hero.i + 1) % maps.length) })
-    .to(cam, { x: b[0], y: b[1], z: b[2], duration: DUR, ease: 'sine.inOut', onUpdate: () => setView(hero.viewer, cam.x, cam.y, cam.z) }, 0)
+    .to(cam, { x: b[0] * W, y: b[1] * H, z: b[2], duration: DUR, ease: 'sine.inOut', onUpdate: () => { w.target.set(cam.x, cam.y); w.mpp = cam.z; } }, 0)
     .fromTo($('heroDots').children[i].firstChild, { scaleX: 0 }, { scaleX: 1, duration: DUR, ease: 'none' }, 0);
 }
 
@@ -111,7 +92,7 @@ for (const m of maps) {
   const a = document.createElement('a');
   a.className = 'card';
   a.href = `map.html?m=${encodeURIComponent(m.id)}`;
-  const style = m.styles.includes(`px-${look}`) ? `px-${look}` : m.styles.includes(look) ? look : m.styles[0];
+  const style = look === 'night' ? 'night' : look === 'dusk' ? 'dusk' : 'day';
   const n = m.stats?.buildings;
   a.innerHTML = `
     <div class="thumb"><img alt="" loading="lazy" src="${MAPS}/${m.id}/thumb-${style}.webp"></div>

@@ -124,7 +124,7 @@ body.home { overflow-x: hidden; }
 }
 .nav > * { pointer-events: auto; }
 .wordmark { font-family: var(--serif); font-size: 24px; letter-spacing: -0.01em; }
-.nav .links { display: flex; gap: 6px; }
+.nav .links { display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--card); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--line); }
 .nav .links a { font-size: 14px; padding: 8px 12px; border-radius: 999px; }
 .nav .links a:hover { background: rgba(127,127,127,.12); }
 

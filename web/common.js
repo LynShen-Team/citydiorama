@@ -5,7 +5,7 @@ const STRINGS = {
   en: {
     allMaps: 'All maps', flyOver: 'Fly over', stop: 'Stop', poster: 'Poster', share: 'Share', copied: 'Link copied',
     posterWorking: 'Making the poster…', posterDone: 'Poster saved', notFound: 'Map not found', live: 'Live', snow: 'Snow', pixel: 'Pixel', real: 'Real',
-    time: 'Time', home: 'Whole map', zoomIn: 'Zoom in', zoomOut: 'Zoom out',
+    time: 'Time', home: 'Whole map', rotate: 'Rotate (Q / E)', zoomIn: 'Zoom in', zoomOut: 'Zoom out',
     heroTitle: 'Any city,<br>in pixels.', heroSub: 'Detailed pixel-art city models built from open map data. Drag, zoom down to single windows, and watch it turn from day to night with your clock.',
     enter: 'Enter', allCities: 'All cities', wallTitle: 'Cities', wallSub: 'Every map follows your local time.',
     makeTitle: 'Make your own', makeSub: 'Pick a place or a bounding box. It all runs on your own machine.',
@@ -14,7 +14,7 @@ const STRINGS = {
   zh: {
     allMaps: '全部地图', flyOver: '飞越', stop: '停止', poster: '海报', share: '分享', copied: '链接已复制',
     posterWorking: '正在生成海报…', posterDone: '海报已保存', notFound: '没有这张地图', live: '实时', snow: '下雪', pixel: '像素', real: '写实',
-    time: '时间', home: '全景', zoomIn: '放大', zoomOut: '缩小',
+    time: '时间', home: '全景', rotate: '旋转（Q / E）', zoomIn: '放大', zoomOut: '缩小',
     heroTitle: '把城市<br>做成像素沙盘', heroSub: '用开放地图数据搭出的精细像素城市。拖动、放大到每一扇窗，跟着你的时钟从白天走到夜晚。',
     enter: '进入', allCities: '全部城市', wallTitle: '城市', wallSub: '每一座都跟着你的当地时间变化。',
     makeTitle: '做一座自己的', makeSub: '选一个地名或一块范围，全部在你自己的电脑上生成。',

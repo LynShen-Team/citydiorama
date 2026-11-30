@@ -9,10 +9,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&display=swap">
 <link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }</script>
 </head>
 <body class="map">
 <div id="viewer"></div>
-<div id="backdrop" hidden></div>
 <div class="loadbar" id="loadbar"></div>
 
 <div class="title glass">
@@ -24,7 +27,7 @@
 <div class="zoombar glass">
   <button class="btn icon-btn" id="zin" data-i18n-title="zoomIn"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></button>
   <button class="btn icon-btn" id="zout" data-i18n-title="zoomOut"><svg viewBox="0 0 16 16"><path d="M3 8h10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></button>
-  <button class="btn icon-btn" id="zhome" data-i18n-title="home"><svg viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg></button>
+  <button class="btn icon-btn" id="rot" data-i18n-title="rotate"><svg viewBox="0 0 16 16"><path d="M12.5 6.5A5 5 0 1 0 13 9.5M12.5 2.8v3.7H8.8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 </div>
 
 <div class="dock glass" id="dock">
@@ -36,7 +39,7 @@
     <span class="phase" id="phase"></span>
   </div>
   <button class="btn live" id="live" aria-pressed="true"><span class="dot"></span><span data-i18n="live">Live</span></button>
-  <button class="btn" id="snow" aria-pressed="false" hidden><span data-i18n="snow">Snow</span></button>
+  <button class="btn" id="snow" aria-pressed="false"><span data-i18n="snow">Snow</span></button>
   <span class="sep"></span>
   <div class="seg" id="modes" role="group">
     <button type="button" data-mode="pixel" data-i18n="pixel">Pixel</button>
@@ -51,7 +54,6 @@
 <div class="attrib">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
 <div class="toast" id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
-<script src="vendor/openseadragon.min.js"></script>
 <script type="module" src="map.js"></script>
 </body>
 </html>

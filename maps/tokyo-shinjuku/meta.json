@@ -2,35 +2,43 @@
   "id": "tokyo-shinjuku",
   "title": "Tokyo",
   "bbox": [
-    35.684,
-    139.689,
-    35.699,
-    139.708
+    35.675,
+    139.682,
+    35.706,
+    139.72
   ],
   "created": "2026-11-30",
   "styles": [
     "day",
     "dusk",
     "night",
-    "snow",
-    "px-day",
-    "px-dusk",
-    "px-night",
-    "px-snow"
+    "snow"
   ],
   "attribution": "© OpenStreetMap contributors",
   "stats": {
-    "buildings": 4398,
-    "trees": 4662,
-    "widthM": 1718,
-    "heightM": 1658
+    "buildings": 28644,
+    "trees": 24288,
+    "widthM": 3436,
+    "heightM": 3427
   },
   "title_zh": "东京",
-  "subtitle": "Nishi-Shinjuku",
-  "subtitle_zh": "西新宿",
-  "image": {
-    "width": 14324,
-    "height": 10687,
-    "scale": 6
-  }
+  "subtitle": "Shinjuku",
+  "subtitle_zh": "新宿",
+  "start": [
+    0.38,
+    0.49,
+    0.25
+  ],
+  "hero": [
+    [
+      0.33,
+      0.47,
+      0.3
+    ],
+    [
+      0.42,
+      0.53,
+      0.36
+    ]
+  ]
 }

@@ -1,6 +1,5 @@
-/* global OpenSeadragon */
-// Click a building: highlight its outline and open a card with its OpenStreetMap facts.
-import { MAPS, ZH, gsap, reducedMotion } from './common.js';
+// Info card for a clicked building (public OpenStreetMap facts only).
+import { ZH, gsap, reducedMotion } from './common.js';
 
 const TYPE = {
   zh: {
@@ -23,111 +22,13 @@ const L = ZH
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-function inPoly(x, y, p) {
-  let inside = false;
-  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
-    const xi = p[i], yi = p[i + 1], xj = p[j], yj = p[j + 1];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
-export class Picker {
-  constructor(viewer, mapId, { onSelect } = {}) {
-    Object.assign(this, { viewer, mapId, onSelect, data: null, sel: null, hover: null, enabled: true });
-    this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    this.svg.classList.add('pick-layer');
-    this.hoverPath = this.path('hover');
-    this.selPath = this.path('sel');
-    viewer.element.append(this.svg);
+export class InfoCard {
+  constructor({ onClose } = {}) {
+    this.onClose = onClose;
     this.card = document.createElement('aside');
     this.card.className = 'bcard glass';
     this.card.hidden = true;
     document.body.append(this.card);
-    viewer.addHandler('update-viewport', () => this.redraw());
-    viewer.addHandler('resize', () => this.redraw());
-  }
-
-  path(cls) {
-    const p = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-    p.classList.add(cls);
-    this.svg.append(p);
-    return p;
-  }
-
-  async load() {
-    if (this.data) return this.data;
-    const j = await fetch(`${MAPS}/${this.mapId}/pick.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    if (!j) return null;
-    for (const b of j.b) {
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (let i = 0; i < b.p.length; i += 2) { x0 = Math.min(x0, b.p[i]); x1 = Math.max(x1, b.p[i]); y0 = Math.min(y0, b.p[i + 1]); y1 = Math.max(y1, b.p[i + 1]); }
-      b.bb = [x0, y0, x1, y1];
-    }
-    this.data = j;
-    return j;
-  }
-
-  item() { for (let i = 0; i < this.viewer.world.getItemCount(); i++) { const it = this.viewer.world.getItemAt(i); if (it) return it; } return null; }
-
-  // viewer-element pixel → full-resolution image pixel
-  toImage(pt) {
-    const it = this.item();
-    return it ? it.viewportToImageCoordinates(this.viewer.viewport.pointFromPixel(pt, true)) : null;
-  }
-
-  hit(pt) {
-    if (!this.data) return null;
-    const p = this.toImage(pt);
-    if (!p) return null;
-    let best = null;
-    for (const b of this.data.b) {
-      const [x0, y0, x1, y1] = b.bb;
-      if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
-      if (inPoly(p.x, p.y, b.p) && (!best || b.d > best.d)) best = b;
-    }
-    return best;
-  }
-
-  pointsFor(b) {
-    const it = this.item();
-    if (!b || !it) return '';
-    const out = [];
-    for (let i = 0; i < b.p.length; i += 2) {
-      const v = it.imageToViewportCoordinates(b.p[i], b.p[i + 1]);
-      const e = this.viewer.viewport.pixelFromPoint(v, true);
-      out.push(`${e.x.toFixed(1)},${e.y.toFixed(1)}`);
-    }
-    return out.join(' ');
-  }
-
-  redraw() {
-    this.hoverPath.setAttribute('points', this.hover && this.hover !== this.sel ? this.pointsFor(this.hover) : '');
-    this.selPath.setAttribute('points', this.sel ? this.pointsFor(this.sel) : '');
-  }
-
-  setHover(b) {
-    if (b === this.hover) return;
-    this.hover = b;
-    this.viewer.element.style.cursor = b ? 'pointer' : '';
-    this.redraw();
-  }
-
-  select(b, { animate = true } = {}) {
-    this.sel = b;
-    this.redraw();
-    if (!b) { this.closeCard(); this.onSelect?.(null); return; }
-    this.fillCard(b.i);
-    if (gsap && animate && !reducedMotion) {
-      const len = 4000;
-      gsap.fromTo(this.selPath, { strokeDasharray: len, strokeDashoffset: len, fillOpacity: 0 }, { strokeDashoffset: 0, fillOpacity: 1, duration: 0.9, ease: 'power2.out' });
-    }
-    this.onSelect?.(b.i.osm);
-  }
-
-  selectById(osm) {
-    const b = this.data?.b.find((x) => x.i.osm === osm);
-    if (b) this.select(b, { animate: false });
   }
 
   fillCard(i) {
@@ -153,7 +54,7 @@ export class Picker {
         <a href="https://www.openstreetmap.org/${esc(i.osm)}" target="_blank" rel="noopener">${L.osm} ↗</a>
         ${wiki ? `<a href="${esc(wiki)}" target="_blank" rel="noopener">${L.wiki} ↗</a>` : ''}
       </div>`;
-    this.card.querySelector('.bclose').addEventListener('click', () => this.select(null));
+    this.card.querySelector('.bclose').addEventListener('click', () => this.onClose?.());
     const wasHidden = this.card.hidden;
     this.card.hidden = false;
     if (gsap && !reducedMotion) {

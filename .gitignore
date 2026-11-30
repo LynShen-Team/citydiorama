@@ -9,3 +9,4 @@ maps/*/ai/
 *.log
 .DS_Store
 maps/*/tiles/
+maps/*/chunks/
