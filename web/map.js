@@ -2,6 +2,7 @@
 import { MAPS, t, ZH, applyI18n, localized, reducedMotion, gsap } from './common.js';
 import { hoursNow, weightsAt, dominant, backgroundFor, isDark, phaseLabel, clockText } from './time.js';
 import { TimeLayers } from './layers.js';
+import { Picker } from './pick.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -33,9 +34,27 @@ if (meta.styles.includes('snow')) $('snow').hidden = false;
 const viewer = OpenSeadragon({
   element: $('viewer'), drawer: 'canvas', showNavigationControl: false, maxZoomPixelRatio: 2.5, minZoomImageRatio: 0.6,
   visibilityRatio: 0.35, animationTime: 1.0, springStiffness: 7, blendTime: 0.25, immediateRender: false,
-  gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: true }, crossOriginPolicy: 'Anonymous',
+  gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: true }, gestureSettingsTouch: { clickToZoom: false, dblClickToZoom: true },
+  crossOriginPolicy: 'Anonymous',
 });
-const layers = new TimeLayers(viewer, mapId, meta.styles);
+let pixel = hash.get('mode') !== 'real';
+try { if (!hash.has('mode') && localStorage.getItem('cdMode') === 'real') pixel = false; } catch { /* ignore */ }
+const hasPixel = meta.styles.includes('px-day');
+const layers = new TimeLayers(viewer, mapId, meta.styles, { pixel });
+viewer.drawer?.setImageSmoothingEnabled?.(!(pixel && hasPixel));
+if (!hasPixel) $('modes').hidden = true;
+function paintMode() { for (const b of $('modes').children) b.setAttribute('aria-pressed', String((b.dataset.mode === 'pixel') === pixel)); }
+paintMode();
+for (const b of $('modes').children) b.addEventListener('click', async () => {
+  const want = b.dataset.mode === 'pixel';
+  if (want === pixel) return;
+  pixel = want; paintMode();
+  try { localStorage.setItem('cdMode', pixel ? 'pixel' : 'real'); } catch { /* ignore */ }
+  if (gsap && !reducedMotion) await gsap.to('#viewer', { opacity: 0, duration: 0.25, ease: 'power1.in' });
+  await layers.setPixel(pixel);
+  if (gsap && !reducedMotion) gsap.to('#viewer', { opacity: 1, duration: 0.6, ease: 'power2.out' });
+  writeHash();
+});
 
 // ---------- time ----------
 const SUN = { day: '#e9a54b', dusk: '#e07a4f', night: '#9fb4dd' };
@@ -96,6 +115,7 @@ $('snow').addEventListener('click', () => { snow = !snow; applyTime(); writeHash
 
 // ---------- first paint: fade the backdrop out and glide into the city ----------
 const first = layers.anyItem();
+viewer.drawer?.setImageSmoothingEnabled?.(!layers.prefix);
 const aspect = first.source.dimensions.y / first.source.dimensions.x;
 const homeZ = () => viewer.viewport.getHomeZoom();
 if (hash.has('x')) {
@@ -133,6 +153,25 @@ viewer.addHandler('update-viewport', () => {
   else { bar.style.width = '100%'; bar.style.opacity = 0; setTimeout(() => { if (bar.style.opacity === '0') bar.style.width = '0'; }, 600); }
 });
 
+// ---------- click a building ----------
+const picker = new Picker(viewer, mapId, { onSelect: () => writeHash() });
+picker.load().then(() => { if (hash.get('b')) picker.selectById(hash.get('b')); });
+viewer.addHandler('canvas-click', (e) => {
+  if (!e.quick || tour) return;
+  picker.select(picker.hit(e.position));
+});
+if (matchMedia('(pointer: fine)').matches) {
+  let raf = 0, last = null;
+  viewer.element.addEventListener('pointermove', (e) => {
+    if (e.buttons || tour) { picker.setHover(null); return; }
+    const r = viewer.element.getBoundingClientRect();
+    last = new OpenSeadragon.Point(e.clientX - r.left, e.clientY - r.top);
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; picker.setHover(picker.hit(last)); });
+  });
+  viewer.element.addEventListener('pointerleave', () => picker.setHover(null));
+}
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && picker.sel) picker.select(null); });
+
 // ---------- zoom buttons ----------
 $('zin').addEventListener('click', () => viewer.viewport.zoomBy(1.6));
 $('zout').addEventListener('click', () => viewer.viewport.zoomBy(1 / 1.6));
@@ -144,6 +183,8 @@ function writeHash() {
   const h = new URLSearchParams({ x: c.x.toFixed(4), y: c.y.toFixed(4), z: z.toFixed(2) });
   if (!live) h.set('t', hours.toFixed(2));
   if (snow) h.set('snow', '1');
+  if (picker?.sel) h.set('b', picker.sel.i.osm);
+  if (!pixel) h.set('mode', 'real');
   history.replaceState(null, '', `${location.pathname}${location.search}#${h}`);
 }
 let hashTimer;
@@ -165,6 +206,7 @@ function setCam(x, y, z) {
 }
 function startTour() {
   if (!gsap) return;
+  picker.select(null);
   document.body.classList.add('touring');
   $('tour').setAttribute('aria-pressed', 'true');
   $('tour').textContent = t('stop');

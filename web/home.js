@@ -59,7 +59,8 @@ async function showCity(i) {
   if (gsap && !reducedMotion && hero.viewer) await gsap.to(el, { opacity: 0, duration: 0.7, ease: 'power2.in' });
   if (!hero.viewer) hero.viewer = heroViewer();
   hero.viewer.world.removeAll();
-  hero.layers = new TimeLayers(hero.viewer, m.id, m.styles);
+  hero.layers = new TimeLayers(hero.viewer, m.id, m.styles, { pixel: true });
+  hero.viewer.drawer?.setImageSmoothingEnabled?.(!hero.layers.prefix);
   await hero.layers.set(weights, { animate: false });
   const [a, b] = m.heroShot || DEFAULT_SHOT;
   setView(hero.viewer, ...a);
@@ -110,7 +111,7 @@ for (const m of maps) {
   const a = document.createElement('a');
   a.className = 'card';
   a.href = `map.html?m=${encodeURIComponent(m.id)}`;
-  const style = m.styles.includes(look) ? look : m.styles[0];
+  const style = m.styles.includes(`px-${look}`) ? `px-${look}` : m.styles.includes(look) ? look : m.styles[0];
   const n = m.stats?.buildings;
   a.innerHTML = `
     <div class="thumb"><img alt="" loading="lazy" src="${MAPS}/${m.id}/thumb-${style}.webp"></div>

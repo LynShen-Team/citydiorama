@@ -1,11 +1,11 @@
 # citydiorama
 
-**Turn any place into a detailed city model you can pan, zoom and share.** Pick a downtown, a campus or your
+**Turn any place into a pixel-art city model you can pan, zoom, click and share.** Pick a downtown, a campus or your
 neighbourhood: citydiorama pulls OpenStreetMap buildings and heights and builds a miniature model of it, with sun
 and shadows, glass facades, street trees, parked and moving cars, lamps and zebra crossings. It renders the model
 block by block into one seamless deep-zoom map, and exports posters and fly-over videos.
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · **Live: https://lynshen-team.github.io/citydiorama/**
 
 ![San Francisco, day](docs/images/hero.jpg)
 
@@ -22,6 +22,11 @@ block by block into one seamless deep-zoom map, and exports posters and fly-over
   world grid, so neighbouring blocks match pixel for pixel. Map size is limited by disk, not memory.
 - **Deep-zoom web viewer.** Drag and zoom like a map, from the whole district down to single windows and cars.
 - **Share the exact view.** Links keep the look and the view (`map.html?m=sf-downtown#style=night&x=…`).
+- **Pixel art or realistic.** Every map comes in a pixel-art version (4×4 art pixels, a 40-colour palette per look,
+  ordered dithering and dark outlines, all aligned to one global grid so blocks still match) and the realistic render
+  underneath. One switch in the viewer.
+- **Click any building.** A card shows its name, type, height, floors, year, address and links to OpenStreetMap and
+  Wikipedia; the outline is highlighted and the share link remembers it.
 - **Looks.** Day, golden hour, night (lit windows, shopfronts, street lamps) and snow. Switching keeps your view.
 - **Posters and fly-overs.** Save the current view as a PNG in the browser, or make a print poster and an MP4
   fly-over from the command line.

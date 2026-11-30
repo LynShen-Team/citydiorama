@@ -10,7 +10,11 @@
         "day",
         "dusk",
         "night",
-        "snow"
+        "snow",
+        "px-day",
+        "px-dusk",
+        "px-night",
+        "px-snow"
       ],
       "image": {
         "width": 14197,
@@ -35,7 +39,11 @@
         "day",
         "dusk",
         "night",
-        "snow"
+        "snow",
+        "px-day",
+        "px-dusk",
+        "px-night",
+        "px-snow"
       ],
       "image": {
         "width": 11844,
@@ -60,7 +68,11 @@
         "day",
         "night",
         "dusk",
-        "snow"
+        "snow",
+        "px-day",
+        "px-night",
+        "px-dusk",
+        "px-snow"
       ],
       "image": {
         "width": 17773,
@@ -85,7 +97,11 @@
         "day",
         "dusk",
         "night",
-        "snow"
+        "snow",
+        "px-day",
+        "px-dusk",
+        "px-night",
+        "px-snow"
       ],
       "image": {
         "width": 14324,

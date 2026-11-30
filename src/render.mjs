@@ -142,3 +142,9 @@ export async function makeThumb(mapId, style, bg) {
   await sharp(img).flatten({ background: bg }).resize(1200, 800, { fit: 'cover', position: 'centre' })
     .webp({ quality: 84 }).toFile(path.join(ROOT, 'maps', mapId, `thumb-${style}.webp`));
 }
+
+/** Build the lower pyramid levels and the .dzi for a folder whose top level is already written. */
+export async function buildPyramidFor(outDir, W, H, maxLevel) {
+  await buildPyramid(outDir, W, H, maxLevel);
+  await writeDzi(outDir, W, H);
+}

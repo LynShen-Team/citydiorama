@@ -13,7 +13,11 @@
     "day",
     "night",
     "dusk",
-    "snow"
+    "snow",
+    "px-day",
+    "px-night",
+    "px-dusk",
+    "px-snow"
   ],
   "attribution": "© OpenStreetMap contributors",
   "stats": {

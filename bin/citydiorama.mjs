@@ -19,6 +19,8 @@ Usage
   citydiorama render  --id <map-id> [--styles ...] [--scale 6]
   citydiorama poster  --id <map-id> [--style day] [--width 4800]
   citydiorama video   --id <map-id> [--style night] [--seconds 20]
+  citydiorama pixel   [--id <map-id>]           pixel-art versions of every look (tiles/px-<look>)
+  citydiorama pick    [--id <map-id>]           rebuild click targets (maps/<id>/pick.json)
   citydiorama gallery                      rebuild maps/index.json for the web viewer
 
 Maps are written to maps/<map-id>/. Map data © OpenStreetMap contributors (ODbL).`;
@@ -81,7 +83,37 @@ async function cmdRender() {
     await writeMeta(id, meta);
     await makeThumb(id, style, STYLES[style].background);
   }
+  await cmdPick();
+  await cmdPixel();
+}
+
+async function cmdPixel() {
+  const { pixelateStyle } = await import('../src/pixelate.mjs');
+  for (const id of o.id ? [o.id] : await fs.readdir(path.join(ROOT, 'maps'))) {
+    const meta = await readMeta(id).catch(() => null);
+    if (!meta?.styles?.length) continue;
+    const base = meta.styles.filter((s) => !s.startsWith('px-'));
+    for (const st of (o.style ? [o.style] : base)) {
+      const t0 = Date.now();
+      await pixelateStyle(mapDir(id), st, { onProgress: (d, n) => process.stdout.write(`\r${id} px-${st}: ${d}/${n}`) });
+      console.log(`\r${id} px-${st}: ${((Date.now() - t0) / 1000).toFixed(0)} s      `);
+      await makeThumb(id, `px-${st}`, STYLES[st].background);
+    }
+    meta.styles = [...base, ...base.map((s) => `px-${s}`)];
+    await writeMeta(id, meta);
+  }
   await cmdGallery();
+}
+
+async function cmdPick() {
+  const { writePick } = await import('../src/pick.mjs');
+  for (const id of o.id ? [o.id] : await fs.readdir(path.join(ROOT, 'maps'))) {
+    const meta = await readMeta(id).catch(() => null);
+    if (!meta?.image) continue;
+    const r = await writePick(mapDir(id), meta.image.scale);
+    if (Math.abs(r.imageW - meta.image.width) > 1 || Math.abs(r.imageH - meta.image.height) > 1) console.warn(`${id}: projection mismatch ${r.imageW}×${r.imageH} vs ${meta.image.width}×${meta.image.height}`);
+    console.log(`${id}: ${r.count} clickable buildings`);
+  }
 }
 
 async function cmdGallery() {
@@ -100,6 +132,8 @@ async function cmdGallery() {
 const run = {
   fetch: cmdFetch, scene: cmdScene, render: cmdRender, gallery: cmdGallery,
   build: async () => { await cmdFetch(); await cmdScene(); await cmdRender(); },
+  pick: cmdPick,
+  pixel: cmdPixel,
   thumbs: async () => {
     for (const id of o.id ? [o.id] : (await fs.readdir(path.join(ROOT, 'maps')))) {
       const meta = await readMeta(id).catch(() => null);

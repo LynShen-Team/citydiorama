@@ -249,7 +249,7 @@ export async function buildScene(osm, bbox, outDir) {
 
   // Areas: [{rings (outer then holes, metres), tags, id}]
   const areas = [];
-  for (const wy of ways.values()) if (wy.tags && closedRing(wy)) areas.push({ id: wy.id, tags: wy.tags, rings: [wayPts(wy)] });
+  for (const wy of ways.values()) if (wy.tags && closedRing(wy)) areas.push({ id: wy.id, osm: `way/${wy.id}`, tags: wy.tags, rings: [wayPts(wy)] });
   for (const r of rels) {
     if (!r.tags || (r.tags.type !== 'multipolygon' && r.tags.type !== 'building')) continue;
     const outers = [], inners = [];
@@ -261,7 +261,7 @@ export async function buildScene(osm, bbox, outDir) {
     const outerRings = joinWays(outers).map(toPts), innerRings = joinWays(inners).map(toPts);
     for (const o of outerRings) {
       const holes = innerRings.filter((h) => h.length && pointInRing(h[0], o));
-      areas.push({ id: r.id * 7 + 3, tags: r.tags, rings: [o, ...holes] });
+      areas.push({ id: r.id * 7 + 3, osm: `relation/${r.id}`, tags: r.tags, rings: [o, ...holes] });
     }
   }
 
@@ -431,6 +431,18 @@ export async function buildScene(osm, bbox, outDir) {
     const rings = [clean(outer, true), ...a.rings.slice(1).map((r) => clean(r, false))];
     const rh = roofHeight(t, h - minH, area, seed, rings.length);
     const rec = { r: rings, h: +h.toFixed(2), b: +minH.toFixed(2), k: kind, s: +seed.toFixed(4) };
+    // facts shown when the building is clicked (public OSM tags only)
+    const info = { osm: a.osm, type: t.building };
+    if (t.name) info.name = t.name;
+    if (t['name:zh'] || t['name:zh-Hans']) info.name_zh = t['name:zh-Hans'] || t['name:zh'];
+    if (t['name:en']) info.name_en = t['name:en'];
+    if (t['building:levels']) info.levels = t['building:levels'];
+    if (t.height) info.height = +h.toFixed(1); else info.estH = +h.toFixed(0);
+    if (t.start_date) info.year = String(t.start_date).slice(0, 4);
+    if (t['addr:street']) info.addr = [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ');
+    for (const k of ['amenity', 'shop', 'tourism', 'office', 'historic']) if (t[k]) info[k] = t[k];
+    if (t.wikipedia) info.wikipedia = t.wikipedia;
+    rec.i = info;
     if (rh > 0) rec.rh = +rh.toFixed(2);
     buildings.push(rec);
     if (minH < 2) { coarse.fillPolygon(a.rings, 1, bmaskCoarse); footprints.push(a.rings); }

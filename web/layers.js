@@ -5,11 +5,24 @@ import { MAPS, gsap } from './common.js';
 const ORDER = ['base', 'dusk', 'night'];
 
 export class TimeLayers {
-  constructor(viewer, mapId, styles) {
-    Object.assign(this, { viewer, mapId, styles: new Set(styles), items: {}, pending: {}, ops: {}, snow: false });
+  constructor(viewer, mapId, styles, { pixel = false } = {}) {
+    Object.assign(this, { viewer, mapId, styles: new Set(styles), items: {}, pending: {}, ops: {}, snow: false, last: null });
+    this.prefix = pixel && this.styles.has('px-day') ? 'px-' : '';
   }
 
-  url(style) { return `${MAPS}/${this.mapId}/tiles/${style}/map.dzi`; }
+  has(style) { return this.styles.has(this.prefix + style); }
+  url(style) { return `${MAPS}/${this.mapId}/tiles/${this.prefix}${style}/map.dzi`; }
+
+  // switch between the pixel-art and the realistic tiles
+  async setPixel(on) {
+    const prefix = on && this.styles.has('px-day') ? 'px-' : '';
+    if (prefix === this.prefix) return;
+    for (const s of Object.keys(this.items)) this.viewer.world.removeItem(this.items[s]);
+    this.items = {}; this.pending = {}; this.ops = {};
+    this.prefix = prefix;
+    this.viewer.drawer?.setImageSmoothingEnabled?.(!prefix);
+    if (this.last) await this.set(this.last, { animate: false });
+  }
 
   ensure(style) {
     if (this.items[style]) return Promise.resolve(this.items[style]);
@@ -32,9 +45,10 @@ export class TimeLayers {
   // weights: { day, dusk, night }. Opacities are computed so stacked layers composite to exactly these weights.
   async set(weights, { snow = this.snow, animate = true, duration = 0.9 } = {}) {
     this.snow = snow;
-    const baseStyle = snow && this.styles.has('snow') ? 'snow' : 'day';
-    const w = { base: weights.day, dusk: this.styles.has('dusk') ? weights.dusk : 0, night: this.styles.has('night') ? weights.night : 0 };
-    if (!this.styles.has('dusk')) w.base += weights.dusk;
+    this.last = weights;
+    const baseStyle = snow && this.has('snow') ? 'snow' : 'day';
+    const w = { base: weights.day, dusk: this.has('dusk') ? weights.dusk : 0, night: this.has('night') ? weights.night : 0 };
+    if (!this.has('dusk')) w.base += weights.dusk;
     const styleOf = { base: baseStyle, dusk: 'dusk', night: 'night' };
     const target = {};
     let remaining = 1;
