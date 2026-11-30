@@ -1,26 +1,28 @@
-// Live, game-style city renderer: streams 256 m chunks as the camera moves, renders them with three.js,
-// and turns the frame into pixel art (low-res render, palette posterisation, world-locked dithering, outlines).
+// Live, game-style city sandbox. Streams 256 m chunks around the camera and renders them with three.js:
+// a perspective camera over a model board, moving traffic with headlights, weather, time-of-day lighting,
+// and an optional pixel-art pass (low-res render, posterised colour, ordered dithering, depth outlines).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { OBJ_HEAD, GROUND_HEAD, patch } from '../render/shaders.js';
 import { STYLES, CAR_PALETTE } from '../render/styles.js';
 
 const gsap = window.gsap || null;
-const ELEV = (30 * Math.PI) / 180; // classic 2:1 pixel-art angle
 const col = (h) => new THREE.Color(h);
 const v3 = (h) => { const c = col(h); return new THREE.Vector3(c.r, c.g, c.b); };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const SLAB = 12;
 
-// ---------- time of day: lighting keyframes ----------
-// [hour, sunElevDeg, sunAzDeg, sunColor, sunIntensity, hemiSky, hemiGround, hemiIntensity, lit, glass, skyReflection]
-const NIGHT = [50, 160, '#8fa6d6', 0.4, '#46526e', '#16161a', 0.95, 1, '#141a22', '#1e2838'];
+// ---------- time of day ----------
+// [hour, sunElev°, sunAz°, sunColor, sunI, hemiSky, hemiGround, hemiI, lit, glass, skyReflection, haze]
+const NIGHT = [50, 160, '#8fa6d6', 0.4, '#46526e', '#16161a', 0.95, 1, '#141a22', '#1e2838', '#0d1219'];
 const KEYS = [
   [0, ...NIGHT], [5, ...NIGHT],
-  [6.2, 6, 95, '#ffb488', 2.0, '#c4b4bc', '#4e443e', 0.55, 0.55, '#3a3a44', '#e6b898'],
-  [8, 30, 125, '#fff0dc', 3.4, '#e2e6ea', '#867a66', 0.62, 0, '#3a4c5a', '#b8cde0'],
-  [13, 55, 190, '#fff4e4', 3.8, '#e4e8ec', '#867a66', 0.65, 0, '#3a4c5a', '#b8cde0'],
-  [16.5, 30, 235, '#ffe8cc', 3.6, '#e0e2e6', '#7e7262', 0.7, 0, '#3a4c5a', '#c8d2dc'],
-  [18, 18, 252, '#ffdcb8', 3.0, '#dcdae2', '#7a7066', 0.95, 0.12, '#4a4646', '#f0c89a'],
-  [19.3, 3, 265, '#ff8a5a', 1.4, '#6a6a88', '#2a2a30', 0.55, 0.75, '#2a2a34', '#a07a7a'],
+  [6.2, 6, 95, '#ffb488', 2.0, '#c4b4bc', '#4e443e', 0.6, 0.55, '#3a3a44', '#e6b898', '#c9b3ab'],
+  [8, 30, 125, '#fff0dc', 3.4, '#e2e6ea', '#867a66', 0.68, 0, '#3a4c5a', '#b8cde0', '#c8d3d8'],
+  [13, 55, 190, '#fff4e4', 3.8, '#e4e8ec', '#867a66', 0.7, 0, '#3a4c5a', '#b8cde0', '#ccd6da'],
+  [16.5, 30, 235, '#ffe8cc', 3.6, '#e0e2e6', '#7e7262', 0.72, 0, '#3a4c5a', '#c8d2dc', '#d2d3d2'],
+  [18, 18, 252, '#ffdcb8', 3.0, '#dcdae2', '#7a7066', 0.95, 0.12, '#4a4646', '#f0c89a', '#dcc6b0'],
+  [19.3, 3, 265, '#ff8a5a', 1.4, '#6a6a88', '#2a2a30', 0.75, 0.75, '#2a2a34', '#a07a7a', '#5a5263'],
   [20.5, ...NIGHT], [24, ...NIGHT],
 ];
 function lightAt(h) {
@@ -30,8 +32,28 @@ function lightAt(h) {
   const a = KEYS[i], b = KEYS[i + 1], t = (h - a[0]) / (b[0] - a[0] || 1);
   const n = (k) => a[k] + (b[k] - a[k]) * t;
   const c = (k) => col(a[k]).lerp(col(b[k]), t);
-  return { elev: n(1), az: n(2), sun: c(3), sunI: n(4), sky: c(5), gnd: c(6), hemiI: n(7), lit: n(8), glass: c(9), refl: c(10) };
+  return { elev: n(1), az: n(2), sun: c(3), sunI: n(4), sky: c(5), gnd: c(6), hemiI: n(7), lit: n(8), glass: c(9), refl: c(10), haze: c(11) };
 }
+
+// traffic demand over the day (0..1): quiet nights, morning and evening peaks
+export function demandAt(h) {
+  const K = [[0, 0.18], [5, 0.12], [6.5, 0.45], [8, 1], [9.5, 0.72], [12, 0.68], [14, 0.62], [17, 0.92], [18.3, 1], [20, 0.62], [22, 0.38], [24, 0.18]];
+  h = ((h % 24) + 24) % 24;
+  let i = 0;
+  while (i < K.length - 2 && K[i + 1][0] <= h) i++;
+  const t = (h - K[i][0]) / (K[i + 1][0] - K[i][0]);
+  return K[i][1] + (K[i + 1][1] - K[i][1]) * t;
+}
+
+// weather presets
+export const WEATHER = {
+  clear: { sun: 1, hemi: 1, gray: 0, fog: 1, wet: 0, rain: 0, snow: 0, flakes: 0 },
+  cloudy: { sun: 0.28, hemi: 1.2, gray: 0.45, fog: 0.85, wet: 0, rain: 0, snow: 0, flakes: 0 },
+  rain: { sun: 0.15, hemi: 0.95, gray: 0.6, fog: 0.6, wet: 1, rain: 1, snow: 0, flakes: 0 },
+  storm: { sun: 0.05, hemi: 0.7, gray: 0.75, fog: 0.42, wet: 1, rain: 2.2, snow: 0, flakes: 0 },
+  snow: { sun: 0.45, hemi: 1.25, gray: 0.4, fog: 0.6, wet: 0, rain: 0, snow: 1, flakes: 1 },
+  fog: { sun: 0.4, hemi: 1.05, gray: 0.55, fog: 0.18, wet: 0.3, rain: 0, snow: 0, flakes: 0 },
+};
 
 // ---------- geometry helpers ----------
 function hash01(n) {
@@ -82,10 +104,30 @@ function crown(r, seed) {
   return mergeGeometries(parts);
 }
 
-// ---------- post-processing: pixel art ----------
+// one moving car: body + cabin, 4.5 m long, pointing along +x
+const CAR_GEO = (() => {
+  const body = new THREE.BoxGeometry(4.5, 0.8, 1.8).translate(0, 0.62, 0);
+  const cab = new THREE.BoxGeometry(2.5, 0.6, 1.62).translate(-0.25, 1.3, 0);
+  const g = mergeGeometries([body.toNonIndexed(), cab.toNonIndexed()]);
+  g.deleteAttribute('uv');
+  return g;
+})();
+// headlight beam ahead of the car and tail lights behind it, lying on the road
+const LIGHT_GEO = (() => {
+  const beam = new THREE.BufferGeometry();
+  beam.setAttribute('position', new THREE.Float32BufferAttribute([2.3, 0.08, -0.8, 13, 0.08, -3, 13, 0.08, 3, 2.3, 0.08, -0.8, 13, 0.08, 3, 2.3, 0.08, 0.8], 3));
+  beam.setAttribute('color', new THREE.Float32BufferAttribute([1, 0.9, 0.7, 0, 0, 0, 0, 0, 0, 1, 0.9, 0.7, 0, 0, 0, 1, 0.9, 0.7], 3));
+  const tail = new THREE.BufferGeometry();
+  tail.setAttribute('position', new THREE.Float32BufferAttribute([-2.3, 0.9, -0.85, -3.2, 0.1, -1.4, -3.2, 0.1, 1.4, -2.3, 0.9, -0.85, -3.2, 0.1, 1.4, -2.3, 0.9, 0.85], 3));
+  tail.setAttribute('color', new THREE.Float32BufferAttribute([1, 0.15, 0.1, 0.25, 0, 0, 0.25, 0, 0, 1, 0.15, 0.1, 0.25, 0, 0, 1, 0.15, 0.1], 3));
+  return mergeGeometries([beam, tail]);
+})();
+
+// ---------- post-processing ----------
 const POST_FRAG = /* glsl */ `
+  #include <packing>
   uniform sampler2D tColor; uniform sampler2D tDepth;
-  uniform vec2 uRT; uniform vec2 uOffset; uniform float uScale; uniform float uPixel; uniform vec2 uOrigin;
+  uniform vec2 uRT; uniform float uScale; uniform float uPixel; uniform float uNear; uniform float uFar;
   varying vec2 vUv;
   float bayer(vec2 p) {
     int x = int(mod(p.x, 4.0)), y = int(mod(p.y, 4.0)), i = y * 4 + x;
@@ -93,58 +135,79 @@ const POST_FRAG = /* glsl */ `
     for (int k = 0; k < 16; k++) if (k == i) return (float(m[k]) + 0.5) / 16.0 - 0.5;
     return 0.0;
   }
+  float viewZ(vec2 uv) { return -perspectiveDepthToViewZ(texture2D(tDepth, uv).r, uNear, uFar); }
   void main() {
-    // canvas pixel → render-target texel (nearest), shifted by the sub-pixel camera offset
-    vec2 p = (gl_FragCoord.xy - uOffset) / uScale;
-    vec2 texel = floor(p) + 0.5;
+    vec2 texel = floor(gl_FragCoord.xy / uScale) + 0.5;
     vec2 uv = texel / uRT;
     vec3 c = texture2D(tColor, uv).rgb;
     if (uPixel > 0.5) {
-      float d = texture2D(tDepth, uv).r;
-      float dr = texture2D(tDepth, uv + vec2(1.0, 0.0) / uRT).r;
-      float du = texture2D(tDepth, uv + vec2(0.0, 1.0) / uRT).r;
-      float dl = texture2D(tDepth, uv - vec2(1.0, 0.0) / uRT).r;
-      float dd = texture2D(tDepth, uv - vec2(0.0, 1.0) / uRT).r;
-      float edge = max(max(dr - d, du - d), max(dl - d, dd - d));
-      if (edge > 0.0006) c *= 0.55;
+      float z = viewZ(uv);
+      float zm = max(max(viewZ(uv + vec2(1.0, 0.0) / uRT), viewZ(uv - vec2(1.0, 0.0) / uRT)),
+                     max(viewZ(uv + vec2(0.0, 1.0) / uRT), viewZ(uv - vec2(0.0, 1.0) / uRT)));
+      if ((zm - z) / z > 0.035) c *= 0.55;
     }
     gl_FragColor = vec4(c, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     if (uPixel > 0.5) {
       vec3 q = gl_FragColor.rgb;
-      float t = bayer(texel + uOrigin) * 0.035;
-      q = floor((q + t) * 16.0 + 0.5) / 16.0;            // 17 levels per channel
+      float t = bayer(texel) * 0.035;
+      q = floor((q + t) * 16.0 + 0.5) / 16.0;
       float m = dot(q, vec3(0.333));
-      q = clamp(m + (q - m) * 1.15, 0.0, 1.0);           // a touch more saturation
-      gl_FragColor.rgb = q;
+      gl_FragColor.rgb = clamp(m + (q - m) * 1.12, 0.0, 1.0);
     }
   }
 `;
-
 const ID_VERT = /* glsl */ `attribute float aId; varying float vId; void main() { vId = aId; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const ID_FRAG = /* glsl */ `varying float vId; void main() { float id = floor(vId + 0.5); gl_FragColor = vec4(mod(id, 256.0) / 255.0, mod(floor(id / 256.0), 256.0) / 255.0, floor(id / 65536.0) / 255.0, 1.0); }`;
+
+// rain streaks / snow flakes that follow the camera target
+const PRECIP_VERT = /* glsl */ `
+  attribute float aEnd;
+  uniform float uTime; uniform vec3 uCenter; uniform float uBox; uniform float uSpeed; uniform float uLen; uniform float uSnowMode;
+  varying float vA;
+  void main() {
+    vec3 p = position * uBox;
+    float fall = uTime * uSpeed;
+    p.y = mod(position.y * 220.0 - fall, 220.0);
+    if (uSnowMode > 0.5) { p.x += sin(uTime * 0.7 + position.z * 40.0) * 2.0; p.z += cos(uTime * 0.5 + position.x * 40.0) * 2.0; }
+    p.y += aEnd * uLen;
+    p.x += aEnd * uLen * 0.12;
+    vec3 w = uCenter + vec3(p.x - uBox * 0.5, p.y, p.z - uBox * 0.5);
+    vA = 1.0 - aEnd * 0.8;
+    vec4 mv = modelViewMatrix * vec4(w, 1.0);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = uSnowMode > 0.5 ? clamp(900.0 / -mv.z, 1.5, 4.0) : 1.0;
+  }`;
+const PRECIP_FRAG = /* glsl */ `uniform float uOpacity; uniform vec3 uColor; varying float vA; void main() { gl_FragColor = vec4(uColor, uOpacity * vA); }`;
 
 export class World {
   constructor(container, { mapBase, pixel = true, interactive = true, pixelSize = 3 } = {}) {
     Object.assign(this, { container, mapBase, pixel, interactive, pixelSize });
     this.chunks = new Map();
-    this.info = new Map();          // building id → OSM facts
+    this.info = new Map();
+    this.labels = new Map();        // chunk key → label rows [x, y, h, id, rank]
     this.dirty = true;
     this.sel = 0; this.hover = 0;
-    this.hours = 12; this.snow = 0;
-    this.azim = Math.PI / 4;
+    this.hours = 12;
+    this.yaw = Math.PI / 4; this.pitch = 0.72; this.dist = 900;
+    this.layers = { traffic: true, lights: true, weather: true, trees: true };
+    this.lightMode = 'auto';
+    this.weatherName = 'clear';
+    this.wx = { ...WEATHER.clear };
     this.listeners = {};
+    this.clock = new THREE.Clock();
+    this.simT = 0;
   }
 
   on(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
+  off(ev, fn) { this.listeners[ev] = (this.listeners[ev] || []).filter((f) => f !== fn); }
   emit(ev, ...a) { for (const fn of this.listeners[ev] || []) fn(...a); }
 
   async init() {
     this.meta = await fetch(`${this.mapBase}/world.json`).then((r) => r.json());
     const { widthM: W, heightM: H } = this.meta;
     this.target = new THREE.Vector2(W / 2, H / 2);
-    this.mpp = 0.35; // metres per CSS pixel
 
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     r.setPixelRatio(1);
@@ -152,50 +215,60 @@ export class World {
     r.toneMapping = THREE.NeutralToneMapping;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
-    r.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
+    r.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none';
     this.container.append(r.domElement);
 
     const s = this.scene = new THREE.Scene();
+    s.fog = new THREE.Fog(0xcccccc, 1000, 5000);
+    s.background = new THREE.Color(0xcccccc);
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 0.6);
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
     this.sun.shadow.bias = -0.0005;
-    this.sun.shadow.normalBias = 0.15;
+    this.sun.shadow.normalBias = 0.2;
     s.add(this.hemi, this.sun, this.sun.target);
-    this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 30000);
+    this.cam = new THREE.PerspectiveCamera(32, 1, 1, 20000);
 
     const day = STYLES.day, snow = STYLES.snow;
-    const gpal = Array.from({ length: 16 }, (_, i) => v3(day.ground[i] || '#ff00ff'));
-    const gsnow = Array.from({ length: 16 }, (_, i) => v3(snow.ground[i] || day.ground[i] || '#ff00ff'));
     this.U = {
       uWalls: { value: day.walls.flat().map(v3) }, uRoofs: { value: day.roofs.flat().map(v3) },
       uGlass: { value: v3(day.glass) }, uSkyRefl: { value: v3(day.skyRefl) }, uTrees: { value: day.trees.map(v3) },
-      uSlab: { value: day.slab.map(v3) }, uCars: { value: CAR_PALETTE.map(v3) }, uLit: { value: 0 }, uSnow: { value: 0 },
-      uSel: { value: 0 }, uHover: { value: 0 }, uGround: { value: gpal }, uGroundSnow: { value: gsnow },
+      uSlab: { value: ['#7d7262', '#5d5448'].map(v3) }, uCars: { value: CAR_PALETTE.map(v3) }, uLit: { value: 0 }, uSnow: { value: 0 },
+      uSel: { value: 0 }, uHover: { value: 0 }, uWet: { value: 0 },
+      uGround: { value: Array.from({ length: 16 }, (_, i) => v3(day.ground[i] || '#ff00ff')) },
+      uGroundSnow: { value: Array.from({ length: 16 }, (_, i) => v3(snow.ground[i] || day.ground[i] || '#ff00ff')) },
     };
     this.objMat = patch(new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 }), OBJ_HEAD.replace('SLAB_EDGE', '1.0'),
       'attribute vec4 aInfo; attribute float aId; varying vec4 vInfo; varying vec3 vWPos; varying vec3 vWNrm; varying float vId;',
       'vInfo = aInfo; vId = aId; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNrm = normalize(mat3(modelMatrix) * objectNormal);',
       'facade(diffuseColor.rgb, fRough, fMetal, fEmit);', this.U);
 
-    // land around and under the chunks, so the window is always full
-    this.base = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: col(day.ground[0]), roughness: 1 }));
-    this.base.position.set(W / 2, -0.06, -H / 2);
-    this.base.receiveShadow = true;
-    s.add(this.base);
+    // the model board: a slab under the map, standing on a large table
+    const slab = new THREE.Mesh(attrs(new THREE.BoxGeometry(W, SLAB, H).translate(W / 2, -SLAB / 2 - 0.08, -H / 2), 9, 0, 0, 0, 0), this.objMat);
+    slab.receiveShadow = true;
+    this.table = new THREE.Mesh(new THREE.PlaneGeometry(200000, 200000).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: col('#3d4a44'), roughness: 0.95 }));
+    this.table.position.set(W / 2, -SLAB - 0.1, -H / 2);
+    this.table.receiveShadow = true;
+    s.add(slab, this.table);
 
     this.glowMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uLit: this.U.uLit },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.0); }',
       fragmentShader: 'uniform float uLit; varying vec2 vUv; void main(){ float d = length(vUv - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - d), 2.8); gl_FragColor = vec4(vec3(1.0, 0.7, 0.36) * a * 0.32 * uLit, 1.0); }',
     });
+    this.carMat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.3 });
+    this.carLightMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true, uniforms: { uLit: this.U.uLit },
+      vertexShader: 'varying vec3 vC; void main(){ vC = color; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform float uLit; varying vec3 vC; void main(){ gl_FragColor = vec4(vC * uLit * 0.85, 1.0); }',
+    });
+    this.buildPrecip();
 
-    // post
     this.post = new THREE.ShaderMaterial({
-      uniforms: { tColor: { value: null }, tDepth: { value: null }, uRT: { value: new THREE.Vector2() }, uOffset: { value: new THREE.Vector2() },
-        uScale: { value: 1 }, uPixel: { value: 1 }, uOrigin: { value: new THREE.Vector2() } },
+      uniforms: { tColor: { value: null }, tDepth: { value: null }, uRT: { value: new THREE.Vector2() }, uScale: { value: 1 }, uPixel: { value: 1 },
+        uNear: { value: 1 }, uFar: { value: 1000 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: POST_FRAG, depthTest: false, depthWrite: false, toneMapped: true,
     });
@@ -205,6 +278,7 @@ export class World {
     this.idMat = new THREE.ShaderMaterial({ vertexShader: ID_VERT, fragmentShader: ID_FRAG });
     this.pickRT = new THREE.WebGLRenderTarget(1, 1);
 
+    this.dist = Math.max(this.meta.widthM, this.meta.heightM) * 0.32;
     this.setHours(this.hours);
     this.resize();
     new ResizeObserver(() => this.resize()).observe(this.container);
@@ -214,15 +288,39 @@ export class World {
     return this;
   }
 
-  // ---------- view ----------
-  basis() {
-    const a = this.azim;
-    const dir = new THREE.Vector3(Math.sin(a) * Math.cos(ELEV), Math.sin(ELEV), Math.cos(a) * Math.cos(ELEV));
-    const right = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
-    const up = dir.clone().cross(right);
-    return { dir, right, up };
+  buildPrecip() {
+    const N = 9000;
+    const pos = new Float32Array(N * 6), end = new Float32Array(N * 2);
+    for (let i = 0; i < N; i++) {
+      const x = Math.random(), y = Math.random(), z = Math.random();
+      pos.set([x, y, z, x, y, z], i * 6);
+      end[i * 2 + 1] = 1;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
+    this.precipU = {
+      uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uBox: { value: 600 }, uSpeed: { value: 90 }, uLen: { value: 5 },
+      uSnowMode: { value: 0 }, uOpacity: { value: 0.35 }, uColor: { value: new THREE.Color(0xc9d6e6) },
+    };
+    const mat = new THREE.ShaderMaterial({ uniforms: this.precipU, vertexShader: PRECIP_VERT, fragmentShader: PRECIP_FRAG, transparent: true, depthWrite: false });
+    this.rain = new THREE.LineSegments(g, mat);
+    this.rain.frustumCulled = false;
+    this.rain.visible = false;
+    const gs = new THREE.BufferGeometry();
+    const p2 = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) p2.set([Math.random(), Math.random(), Math.random()], i * 3);
+    gs.setAttribute('position', new THREE.BufferAttribute(p2, 3));
+    gs.setAttribute('aEnd', new THREE.BufferAttribute(new Float32Array(N), 1));
+    this.snowU = { uTime: this.precipU.uTime, uCenter: this.precipU.uCenter, uBox: this.precipU.uBox, uSnowMode: { value: 1 }, uSpeed: { value: 9 },
+      uLen: { value: 0 }, uOpacity: { value: 0.85 }, uColor: { value: new THREE.Color(0xffffff) } };
+    this.flakes = new THREE.Points(gs, new THREE.ShaderMaterial({ uniforms: this.snowU, vertexShader: PRECIP_VERT, fragmentShader: PRECIP_FRAG, transparent: true, depthWrite: false }));
+    this.flakes.frustumCulled = false;
+    this.flakes.visible = false;
+    this.scene.add(this.rain, this.flakes);
   }
 
+  // ---------- size / mode ----------
   resize() {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     if (!w || !h) return;
@@ -230,163 +328,202 @@ export class World {
     this.size = { w, h };
     this.renderer.setSize(Math.round(w * this.dpr), Math.round(h * this.dpr), false);
     this.rt?.dispose();
-    const scale = this.pixel ? this.dpr * this.pixelSize : 1;       // canvas pixels per render-target texel
-    const rw = Math.ceil((w * this.dpr) / scale) + 2, rh = Math.ceil((h * this.dpr) / scale) + 2;
+    const scale = this.pixel ? this.dpr * this.pixelSize : 1;
+    const rw = Math.ceil((w * this.dpr) / scale), rh = Math.ceil((h * this.dpr) / scale);
     this.rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.rt.depthTexture = new THREE.DepthTexture(rw, rh);
     this.rt.depthTexture.type = THREE.FloatType;
     this.post.uniforms.uRT.value.set(rw, rh);
     this.post.uniforms.uScale.value = scale;
     this.post.uniforms.uPixel.value = this.pixel ? 1 : 0;
-    this.rtScale = scale;
+    this.cam.aspect = w / h;
     this.dirty = true;
   }
-
   setPixel(on) { this.pixel = on; this.resize(); }
 
+  // ---------- camera ----------
+  maxDist() { return Math.max(this.meta.widthM, this.meta.heightM) * 0.85; }
   clampView() {
     const { widthM: W, heightM: H } = this.meta;
-    this.target.x = Math.min(W, Math.max(0, this.target.x));
-    this.target.y = Math.min(H, Math.max(0, this.target.y));
-    this.mpp = Math.min(this.maxMpp(), Math.max(0.08, this.mpp));
+    this.target.x = clamp(this.target.x, 0, W);
+    this.target.y = clamp(this.target.y, 0, H);
+    this.dist = clamp(this.dist, 90, this.maxDist());
+    this.pitch = clamp(this.pitch, 0.3, 1.38);
   }
-  maxMpp() { return Math.min(1.1, (Math.min(this.meta.widthM, this.meta.heightM) * 1.1) / Math.max(this.size?.w || 1000, 600)); }
-
   updateCamera() {
     this.clampView();
-    const { dir, right, up } = this.basis();
-    const { w, h } = this.size;
-    const unit = (this.mpp * this.rtScale) / this.dpr;            // world metres per render-target texel
+    const { yaw, pitch, dist } = this;
+    const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     const T = new THREE.Vector3(this.target.x, 0, -this.target.y);
-    const r = T.dot(right), u = T.dot(up), d = T.dot(dir);
-    const rs = Math.round(r / unit) * unit, us = Math.round(u / unit) * unit;
-    const halfW = (this.rt.width * unit) / 2, halfH = (this.rt.height * unit) / 2;
     const cam = this.cam;
-    cam.left = -halfW; cam.right = halfW; cam.top = halfH; cam.bottom = -halfH;
-    cam.position.copy(right.clone().multiplyScalar(rs).addScaledVector(up, us).addScaledVector(dir, d + 8000));
-    cam.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, dir));
+    cam.position.copy(T).addScaledVector(dir, dist);
+    cam.near = Math.max(1, dist * 0.08);
+    cam.far = dist * 6 + 6000;
+    cam.lookAt(T);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    // sub-texel remainder becomes a smooth offset of the upscaled image; the RT has one spare texel per side
-    const offX = ((rs - r) / unit) * this.rtScale, offY = ((us - u) / unit) * this.rtScale;
-    const extraX = (this.rt.width * this.rtScale - w * this.dpr) / 2, extraY = (this.rt.height * this.rtScale - h * this.dpr) / 2;
-    this.post.uniforms.uOffset.value.set(offX - extraX, offY - extraY);
-    this.post.uniforms.uOrigin.value.set(Math.round(rs / unit), Math.round(us / unit));
-    this.view = { dir, right, up, halfW, halfH, unit };
+    this.post.uniforms.uNear.value = cam.near;
+    this.post.uniforms.uFar.value = cam.far;
+    const f = this.wx.fog;
+    this.scene.fog.near = dist * (0.9 + 0.6 * f);
+    this.scene.fog.far = dist * (1.6 + 2.6 * f) + 800 * f;
+    this.viewR = Math.min(dist * 2.4 + 300, this.scene.fog.far * 1.05);
   }
 
-  // ground footprint of the view (with room for the tallest buildings) → chunk index range
-  visibleChunks(margin = 0) {
-    const { dir, right, up, halfW, halfH } = this.view;
-    const c = this.cam.position;
+  // where a ray through a CSS pixel meets the ground (x east, y north)
+  rayGround(px, py, y = 0) {
+    const ndc = new THREE.Vector2((px / this.size.w) * 2 - 1, -(py / this.size.h) * 2 + 1);
+    const rc = new THREE.Raycaster();
+    rc.setFromCamera(ndc, this.cam);
+    const o = rc.ray.origin, d = rc.ray.direction;
+    if (d.y > -1e-4) return null;
+    const t = (y - o.y) / d.y;
+    const p = o.clone().addScaledVector(d, t);
+    return new THREE.Vector2(p.x, -p.z);
+  }
+  groundAt(px, py) { return this.rayGround(px, py) || this.target.clone(); }
+  project(x, y, z = 0) {
+    const P = new THREE.Vector3(x, z, -y);
+    const v = P.clone().project(this.cam);
+    return { x: ((v.x + 1) / 2) * this.size.w, y: ((1 - v.y) / 2) * this.size.h, front: v.z < 1 && v.z > -1, dist: this.cam.position.distanceTo(P) };
+  }
+
+  footprint() {
+    const { w, h } = this.size;
     const pts = [];
-    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-      const o = c.clone().addScaledVector(right, sx * halfW).addScaledVector(up, sy * halfH);
-      for (const y of [0, this.meta.maxH]) {
-        const t = (o.y - y) / dir.y;
-        const p = o.clone().addScaledVector(dir, -t);
-        pts.push([p.x, -p.z]);
+    const R = this.viewR;
+    for (const [px, py] of [[0, 0], [w, 0], [w, h], [0, h], [w / 2, 0]]) {
+      let g = this.rayGround(px, py);
+      if (!g || g.distanceTo(this.target) > R) {
+        const ndc = new THREE.Vector2((px / w) * 2 - 1, -(py / h) * 2 + 1);
+        const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, this.cam);
+        const d = new THREE.Vector2(rc.ray.direction.x, -rc.ray.direction.z).normalize();
+        g = this.target.clone().addScaledVector(d, R);
       }
+      pts.push(g);
     }
-    const CM = this.meta.chunkM;
-    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-    return {
-      x0: Math.max(0, Math.floor(Math.min(...xs) / CM) - margin), x1: Math.min(this.meta.chunksX - 1, Math.floor(Math.max(...xs) / CM) + margin),
-      y0: Math.max(0, Math.floor(Math.min(...ys) / CM) - margin), y1: Math.min(this.meta.chunksY - 1, Math.floor(Math.max(...ys) / CM) + margin),
-      pts,
-    };
+    pts.push(new THREE.Vector2(this.cam.position.x, -this.cam.position.z).lerp(this.target, 0.5));
+    return pts;
   }
 
-  fitShadow() {
-    const { pts } = this.visibleChunks();
+  fitShadow(pts) {
     const sunDir = this.sunDir;
     const look = new THREE.Matrix4().lookAt(sunDir, new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
     const lr = new THREE.Vector3().setFromMatrixColumn(look, 0), lu = new THREE.Vector3().setFromMatrixColumn(look, 1);
     let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
-    for (const [x, y] of pts) for (const hgt of [0, this.meta.maxH]) {
-      const p = new THREE.Vector3(x, hgt, -y);
+    for (const g of pts) for (const hgt of [0, this.meta.maxH]) {
+      const p = new THREE.Vector3(g.x, hgt, -g.y);
       a0 = Math.min(a0, p.dot(lr)); a1 = Math.max(a1, p.dot(lr)); b0 = Math.min(b0, p.dot(lu)); b1 = Math.max(b1, p.dot(lu));
     }
-    const ext = Math.max(a1 - a0, b1 - b0) * 1.05;
+    const ext = Math.min(Math.max(a1 - a0, b1 - b0) * 1.05, 6000);
     const size = Math.pow(2, Math.ceil(Math.log2(Math.max(64, ext))));
     const texel = size / 4096;
     const ca = Math.round((a0 + a1) / 2 / texel) * texel, cb = Math.round((b0 + b1) / 2 / texel) * texel;
     const sc = this.sun.shadow.camera;
-    sc.left = -size / 2; sc.right = size / 2; sc.top = size / 2; sc.bottom = -size / 2; sc.near = 1; sc.far = 12000;
+    sc.left = -size / 2; sc.right = size / 2; sc.top = size / 2; sc.bottom = -size / 2; sc.near = 1; sc.far = 14000;
     sc.updateProjectionMatrix();
-    const P = lr.clone().multiplyScalar(ca).addScaledVector(lu, cb).addScaledVector(sunDir, 6000);
+    const P = lr.clone().multiplyScalar(ca).addScaledVector(lu, cb).addScaledVector(sunDir, 7000);
     this.sun.position.copy(P);
     this.sun.target.position.copy(P).sub(sunDir);
     this.sun.target.updateMatrixWorld();
   }
 
-  setHours(h) {
-    this.hours = h;
-    const L = lightAt(h);
+  // ---------- time, weather, lights ----------
+  setHours(h) { this.hours = h; this.applyLight(); }
+  applyLight() {
+    const L = lightAt(this.hours), wx = this.wx;
     const e = (Math.max(L.elev, 2) * Math.PI) / 180, a = (L.az * Math.PI) / 180;
     this.sunDir = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize();
-    this.sun.color.copy(L.sun); this.sun.intensity = L.sunI;
-    this.hemi.color.copy(L.sky); this.hemi.groundColor.copy(L.gnd); this.hemi.intensity = L.hemiI;
-    this.U.uLit.value = L.lit;
+    const gray = new THREE.Color(0x8d939a).lerp(L.haze, 0.35);
+    this.sun.color.copy(L.sun).lerp(new THREE.Color(0xdde3ea), wx.gray * 0.6);
+    this.sun.intensity = L.sunI * wx.sun * (this.flash || 1);
+    this.hemi.color.copy(L.sky).lerp(gray, wx.gray * 0.5);
+    this.hemi.groundColor.copy(L.gnd);
+    this.hemi.intensity = L.hemiI * wx.hemi * (this.flash ? 2.2 : 1);
+    const lit = this.lightMode === 'on' ? 1 : this.lightMode === 'off' ? 0 : clamp(L.lit + wx.gray * 0.3, 0, 1);
+    this.U.uLit.value = this.layers.lights ? lit : 0;
     this.U.uGlass.value.set(L.glass.r, L.glass.g, L.glass.b);
-    this.U.uSkyRefl.value.set(L.refl.r, L.refl.g, L.refl.b);
+    const refl = L.refl.clone().lerp(gray, wx.gray * 0.6);
+    this.U.uSkyRefl.value.set(refl.r, refl.g, refl.b);
+    const haze = L.haze.clone().lerp(gray.clone().multiplyScalar(L.lit > 0.7 ? 0.25 : 1), wx.gray * 0.7);
+    this.scene.fog.color.copy(haze);
+    this.scene.background.copy(haze);
+    this.U.uWet.value = wx.wet;
+    this.U.uSnow.value = wx.snow;
+    this.table.material.color.copy(new THREE.Color('#3d4a44').lerp(new THREE.Color('#e6e9ec'), wx.snow * 0.5));
+    this.rain.visible = this.layers.weather && wx.rain > 0.05;
+    this.precipU.uOpacity.value = 0.22 * Math.min(1, wx.rain) * (L.lit > 0.7 ? 0.6 : 1);
+    this.flakes.visible = this.layers.weather && wx.flakes > 0.05;
+    this.snowU.uOpacity.value = 0.85 * wx.flakes;
+    this.light = L;
     this.dirty = true;
   }
-
-  setSnow(on, animate = true) {
-    const to = on ? 1 : 0;
-    const apply = () => {
-      const v = this.U.uSnow.value;
-      this.base.material.color.copy(col(STYLES.day.ground[0])).lerp(col(STYLES.snow.ground[0]), v);
-      this.dirty = true;
-    };
-    if (gsap && animate) gsap.to(this.U.uSnow, { value: to, duration: 1.2, ease: 'power2.inOut', onUpdate: apply });
-    else { this.U.uSnow.value = to; apply(); }
+  setWeather(name, animate = true) {
+    const to = WEATHER[name] || WEATHER.clear;
+    this.weatherName = name;
+    if (gsap && animate) gsap.to(this.wx, { ...to, duration: 1.6, ease: 'power2.inOut', overwrite: true, onUpdate: () => this.applyLight() });
+    else { Object.assign(this.wx, to); this.applyLight(); }
+  }
+  setLightMode(m) { this.lightMode = m; this.applyLight(); }
+  setLayer(name, on) {
+    this.layers[name] = on;
+    for (const c of this.chunks.values()) {
+      if (c.traffic) c.traffic.visible = this.layers.traffic;
+      if (c.trees) c.trees.visible = this.layers.trees;
+    }
+    this.applyLight();
   }
 
   // ---------- chunks ----------
   ensureChunks() {
-    const vis = this.visibleChunks(0);
+    const pts = this.footprint();
+    this.lastFootprint = pts;
+    const CM = this.meta.chunkM;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+    const R = this.viewR + CM * 0.75;
     const want = [];
-    for (let y = vis.y0; y <= vis.y1; y++) for (let x = vis.x0; x <= vis.x1; x++) want.push(`${x}_${y}`);
-    const cx = this.target.x / this.meta.chunkM, cy = this.target.y / this.meta.chunkM;
-    want.sort((p, q) => {
-      const [px, py] = p.split('_').map(Number), [qx, qy] = q.split('_').map(Number);
-      return Math.hypot(px + 0.5 - cx, py + 0.5 - cy) - Math.hypot(qx + 0.5 - cx, qy + 0.5 - cy);
-    });
+    for (let cy = Math.max(0, Math.floor((y0 - 60) / CM)); cy <= Math.min(this.meta.chunksY - 1, Math.floor((y1 + 60) / CM)); cy++) {
+      for (let cx = Math.max(0, Math.floor((x0 - 60) / CM)); cx <= Math.min(this.meta.chunksX - 1, Math.floor((x1 + 60) / CM)); cx++) {
+        const d = Math.hypot((cx + 0.5) * CM - this.target.x, (cy + 0.5) * CM - this.target.y);
+        if (d <= R) want.push([`${cx}_${cy}`, d]);
+      }
+    }
+    want.sort((a, b) => a[1] - b[1]);
     const now = performance.now();
-    for (const k of want) {
+    for (const [k] of want) {
       const c = this.chunks.get(k);
       if (c) { c.seen = now; continue; }
       this.chunks.set(k, { key: k, state: 'queued', seen: now });
     }
-    this.pending = want.filter((k) => this.chunks.get(k).state === 'queued');
-    // unload chunks that have been off-screen for a while
-    if (this.chunks.size > 90) {
-      const old = [...this.chunks.values()].filter((c) => c.state === 'ready' && now - c.seen > 4000).sort((a, b) => a.seen - b.seen);
-      for (const c of old.slice(0, this.chunks.size - 90)) this.unload(c);
+    this.wanted = new Set(want.map((w) => w[0]));
+    this.pending = want.map((w) => w[0]).filter((k) => this.chunks.get(k).state === 'queued');
+    const cap = 140;
+    if (this.chunks.size > cap) {
+      const old = [...this.chunks.values()].filter((c) => c.state === 'ready' && !this.wanted.has(c.key)).sort((a, b) => a.seen - b.seen);
+      for (const c of old.slice(0, this.chunks.size - cap)) this.unload(c);
     }
-    this.loading = this.loading || 0;
-    while (this.loading < 4 && this.pending.length) this.load(this.chunks.get(this.pending.shift()));
-    this.emit('progress', want.filter((k) => this.chunks.get(k).state === 'ready').length, want.length);
+    this.loading ||= 0;
+    while (this.loading < 6 && this.pending.length) this.load(this.chunks.get(this.pending.shift()));
+    const ready = want.filter(([k]) => this.chunks.get(k).state === 'ready').length;
+    this.emit('progress', ready, want.length);
   }
 
   async load(c) {
     c.state = 'loading';
     this.loading++;
-    const base = `${this.mapBase}`;
     try {
       const [data, bmp] = await Promise.all([
-        this.meta.chunks.includes(c.key) ? fetch(`${base}/chunks/${c.key}.json`).then((r) => r.json()) : Promise.resolve(null),
-        fetch(`${base}/ground/${c.key}.png`).then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) : null)),
+        this.meta.chunks.includes(c.key) ? fetch(`${this.mapBase}/chunks/${c.key}.json`).then((r) => r.json()) : Promise.resolve(null),
+        fetch(`${this.mapBase}/ground/${c.key}.png`).then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) : null)),
       ]);
-      c.data = data; c.bmp = bmp; c.state = 'fetched';
-      (this.buildQueue ||= []).push(c);
+      if (this.chunks.has(c.key)) { c.data = data; c.bmp = bmp; c.state = 'fetched'; (this.buildQueue ||= []).push(c); }
     } catch { c.state = 'queued'; }
     this.loading--;
   }
 
   build(c) {
+    if (!this.chunks.has(c.key)) return;
     const [cx, cy] = c.key.split('_').map(Number);
     const CM = this.meta.chunkM;
     const group = new THREE.Group();
@@ -399,7 +536,7 @@ export class World {
       const geo = new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2).translate(ox + w / 2, 0, -(oy + h / 2));
       const mat = patch(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 }), GROUND_HEAD,
         'varying vec3 vWPos;', 'vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;', 'groundShade(diffuseColor.rgb, fRough, fMetal);',
-        { uGround: this.U.uGround, uGroundSnow: this.U.uGroundSnow, uSnow: this.U.uSnow, uTex: { value: tex }, uOrigin: { value: new THREE.Vector2(ox, oy) }, uChunkM: { value: CM } });
+        { uGround: this.U.uGround, uGroundSnow: this.U.uGroundSnow, uSnow: this.U.uSnow, uWet: this.U.uWet, uTex: { value: tex }, uOrigin: { value: new THREE.Vector2(ox, oy) }, uChunkM: { value: CM } });
       const g = new THREE.Mesh(geo, mat);
       g.receiveShadow = true;
       c.ground = g;
@@ -407,7 +544,7 @@ export class World {
     }
     const d = c.data;
     if (d) {
-      const geos = [];
+      const geos = [], treeGeos = [];
       for (const b of d.buildings) {
         try {
           const shape = new THREE.Shape(b.r[0].map(([x, y]) => new THREE.Vector2(x, y)));
@@ -422,6 +559,7 @@ export class World {
           if (b.i) this.info.set(b.id, b.i);
         } catch { /* broken outline */ }
       }
+      if (d.labels?.length) this.labels.set(c.key, d.labels);
       for (const [x, y, z, w, h, v] of d.roofProps) {
         const g = new THREE.BoxGeometry(w, h, w * (0.6 + 0.2 * v)); g.translate(x, z + h / 2, -y);
         geos.push(attrs(g, 6, v / 3 + 0.05, 0, 0, 0));
@@ -429,14 +567,13 @@ export class World {
       for (const [x, y, r] of d.trees) {
         const seed = Math.round(x * 13 + y * 7);
         const g = crown(r, seed); g.translate(x, 1.6 + r * 0.95, -y);
-        geos.push(attrs(g, 7, hash01(seed), 0, 0, 0));
+        treeGeos.push(attrs(g, 7, hash01(seed), 0, 0, 0));
         const t = new THREE.CylinderGeometry(0.16, 0.24, 2.2, 5); t.translate(x, 1.1, -y);
-        geos.push(attrs(t, 8, 0, 0, 0, 0));
+        treeGeos.push(attrs(t, 8, 0, 0, 0, 0));
       }
       for (const [x, y, ang, colour, len] of d.cars) {
         const body = new THREE.BoxGeometry(len, 0.75, 1.8); body.translate(0, 0.62, 0);
-        const cab = new THREE.BoxGeometry(len * (len > 5 ? 0.85 : 0.55), len > 5 ? 0.9 : 0.55, 1.62);
-        cab.translate(len > 5 ? 0 : -len * 0.05, len > 5 ? 1.45 : 1.27, 0);
+        const cab = new THREE.BoxGeometry(len * 0.55, 0.55, 1.62); cab.translate(-len * 0.05, 1.27, 0);
         for (const g of [body, cab]) { g.rotateY(ang); g.translate(x, 0, -y); }
         geos.push(attrs(body, 10, 0, colour, 0, 0), attrs(cab, 11, 0, colour, 0, 0));
       }
@@ -450,7 +587,13 @@ export class World {
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.layers.enable(1);
         group.add(mesh);
-        for (const g of geos) g.dispose();
+      }
+      if (treeGeos.length) {
+        const trees = new THREE.Mesh(mergeGeometries(treeGeos), this.objMat);
+        trees.castShadow = trees.receiveShadow = true;
+        trees.visible = this.layers.trees;
+        group.add(trees);
+        c.trees = trees;
       }
       if (d.lamps.length) {
         const glow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.glowMat, d.lamps.length);
@@ -459,42 +602,131 @@ export class World {
         glow.frustumCulled = false;
         group.add(glow);
       }
+      if (d.lanes?.length) this.buildTraffic(c, d.lanes);
     }
     c.group = group;
     this.scene.add(group);
     c.state = 'ready';
     c.data = null; c.bmp = null;
-    // buildings grow out of the ground
     if (gsap && !this.instant) {
       group.scale.y = 0.001;
-      gsap.to(group.scale, { y: 1, duration: 0.9, ease: 'expo.out', onUpdate: () => { this.dirty = true; } });
+      gsap.to(group.scale, { y: 1, duration: 0.9, ease: 'expo.out' });
     }
     this.dirty = true;
   }
 
+  buildTraffic(c, lanes) {
+    const L = [];
+    let total = 0;
+    for (const ln of lanes) {
+      const n = (ln.length - 1) / 2;
+      const pts = new Float32Array(n * 2), cum = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        pts[i * 2] = ln[1 + i * 2]; pts[i * 2 + 1] = ln[2 + i * 2];
+        if (i) cum[i] = cum[i - 1] + Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]);
+      }
+      const len = cum[n - 1];
+      if (len < 5) continue;
+      const slots = Math.max(1, Math.floor(len / 11));
+      const seed = Math.round(pts[0] * 7 + pts[1] * 13);
+      L.push({ pts, cum, len, speed: ln[0] / 3.6, slots, start: total, off: hash01(seed) * len, jam: hash01(seed + 1), seed });
+      total += slots;
+    }
+    if (!total) return;
+    const cars = new THREE.InstancedMesh(CAR_GEO, this.carMat, total);
+    const color = new THREE.Color();
+    for (let i = 0; i < total; i++) cars.setColorAt(i, color.copy(col(CAR_PALETTE[Math.floor(hash01(i * 31 + total) * CAR_PALETTE.length)])));
+    cars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    cars.frustumCulled = false;
+    cars.receiveShadow = true;
+    const lights = new THREE.InstancedMesh(LIGHT_GEO, this.carLightMat, total);
+    lights.instanceMatrix = cars.instanceMatrix;
+    lights.frustumCulled = false;
+    const g = new THREE.Group();
+    g.add(cars, lights);
+    g.visible = this.layers.traffic;
+    c.traffic = g; c.lanes = L; c.carMesh = cars;
+    this.scene.add(g);
+    if (gsap && !this.instant) { g.scale.y = 0.001; gsap.to(g.scale, { y: 1, duration: 0.9, ease: 'expo.out' }); }
+  }
+
+  stepTraffic(dt) {
+    const demand = demandAt(this.hours) * (this.wx.rain > 0.5 ? 0.85 : 1);
+    const active = 0.18 + 0.55 * demand;
+    const slow = (this.wx.rain > 0.5 ? 0.82 : 1) * (this.wx.snow > 0.5 ? 0.7 : 1) * (this.wx.fog < 0.3 ? 0.85 : 1);
+    let cars = 0, speedSum = 0, jamSum = 0, jammed = 0, lanes = 0;
+    for (const c of this.chunks.values()) {
+      if (!c.lanes || c.state !== 'ready') continue;
+      const arr = c.carMesh.instanceMatrix.array;
+      const near = this.wanted?.has(c.key);
+      for (const ln of c.lanes) {
+        // congestion: busier roads and rush hour slow down; weather slows everything a little
+        const jam = clamp(demand * (0.35 + ln.jam * 0.9) - 0.25, 0, 1) * (ln.speed > 15 / 3.6 * 2 ? 1 : 0.6);
+        const v = ln.speed * (1 - 0.78 * jam * jam) * slow;
+        ln.off = (ln.off + v * dt) % ln.len;
+        if (near) { lanes++; jamSum += jam; if (jam > 0.6) jammed++; }
+        const cum = ln.cum, pts = ln.pts;
+        for (let k = 0; k < ln.slots; k++) {
+          const o = (ln.start + k) * 16;
+          if (!near || hash01(ln.seed * 97 + k) >= active) { arr[o] = 0; arr[o + 5] = 0; arr[o + 10] = 0; arr[o + 12] = 0; arr[o + 14] = 0; continue; }
+          cars++; speedSum += v;
+          const s = (ln.off + ((k + 0.35 * hash01(ln.seed + k * 7)) / ln.slots) * ln.len) % ln.len;
+          let i = 1;
+          while (i < cum.length - 1 && cum[i] < s) i++;
+          const seg = cum[i] - cum[i - 1] || 1, t = (s - cum[i - 1]) / seg;
+          const x0 = pts[i * 2 - 2], y0 = pts[i * 2 - 1], x1 = pts[i * 2], y1 = pts[i * 2 + 1];
+          const dx = (x1 - x0) / seg, dy = (y1 - y0) / seg;
+          const sx = hash01(ln.seed + k * 13) > 0.9 ? 1.5 : 1;
+          arr[o] = dx * sx; arr[o + 1] = 0; arr[o + 2] = -dy * sx; arr[o + 3] = 0;
+          arr[o + 4] = 0; arr[o + 5] = 1; arr[o + 6] = 0; arr[o + 7] = 0;
+          arr[o + 8] = -dy; arr[o + 9] = 0; arr[o + 10] = -dx; arr[o + 11] = 0;
+          arr[o + 12] = x0 + (x1 - x0) * t; arr[o + 13] = 0; arr[o + 14] = -(y0 + (y1 - y0) * t); arr[o + 15] = 1;
+        }
+      }
+      c.carMesh.instanceMatrix.needsUpdate = true;
+    }
+    this.stats = { cars, avgKmh: cars ? (speedSum / cars) * 3.6 : 0, congestion: lanes ? (jamSum / lanes) * 10 : 0, jammed, demand };
+  }
+
   unload(c) {
-    if (c.group) {
-      this.scene.remove(c.group);
-      c.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+    for (const o of [c.group, c.traffic]) {
+      if (!o) continue;
+      this.scene.remove(o);
+      o.traverse((m) => { if (m.isInstancedMesh) m.dispose(); else if (m.isMesh) m.geometry.dispose(); });
     }
     if (c.ground) { this.scene.remove(c.ground); c.ground.geometry.dispose(); c.ground.material.uniforms?.uTex?.value?.dispose(); c.ground.material.dispose(); }
+    this.labels.delete(c.key);
     this.chunks.delete(c.key);
   }
 
   // ---------- frame ----------
   frame() {
     if (!this.size) return;
-    const camKey = `${this.target.x.toFixed(3)},${this.target.y.toFixed(3)},${this.mpp.toFixed(5)},${this.azim.toFixed(4)}`;
-    if (camKey !== this.camKey) { this.camKey = camKey; this.dirty = true; this.camMoved = true; }
+    const dt = Math.min(0.1, this.clock.getDelta());
+    this.simT += dt;
+    const key = `${this.target.x.toFixed(2)},${this.target.y.toFixed(2)},${this.dist.toFixed(2)},${this.yaw.toFixed(4)},${this.pitch.toFixed(4)},${this.size.w},${this.size.h}`;
+    if (key !== this.camKey) { this.camKey = key; this.camMoved = true; this.dirty = true; }
     this.updateCamera();
     if (this.camMoved || !this.pending) { this.ensureChunks(); this.camMoved = false; }
-    else if (this.pending.length && this.loading < 4) this.ensureChunks();
-    // build at most ~12 ms of chunks per frame
+    else if (this.pending.length && this.loading < 6) this.ensureChunks();
     const t0 = performance.now();
     while (this.buildQueue?.length && performance.now() - t0 < 12) this.build(this.buildQueue.shift());
+    if (this.layers.traffic) { this.stepTraffic(dt); this.dirty = true; }
+    if (this.rain.visible || this.flakes.visible) {
+      this.precipU.uTime.value = this.simT;
+      this.precipU.uCenter.value.set(this.target.x, 0, -this.target.y);
+      this.precipU.uBox.value = clamp(this.dist * 1.2, 200, 1400);
+      this.precipU.uSpeed.value = 120 * Math.min(this.wx.rain, 1.6);
+      this.precipU.uLen.value = 6 + this.wx.rain * 3;
+      this.dirty = true;
+    }
+    if (this.wx.rain > 1.5 && this.layers.weather && !this.flash && Math.random() < dt * 0.25) {
+      this.flash = 6; this.applyLight();
+      setTimeout(() => { this.flash = 0; this.applyLight(); }, 90 + Math.random() * 120);
+    }
     if (!this.dirty) return;
     this.dirty = false;
-    this.fitShadow();
+    this.fitShadow(this.lastFootprint || this.footprint());
     const r = this.renderer;
     r.setRenderTarget(this.rt);
     r.render(this.scene, this.cam);
@@ -505,173 +737,167 @@ export class World {
     this.emit('frame');
   }
 
-  // ---------- coordinates ----------
-  // world ground point (x east, y north, metres) under a CSS pixel of the container
-  groundAt(px, py) {
-    const { right, up, dir } = this.basis();
-    const { w, h } = this.size;
-    const T = new THREE.Vector3(this.target.x, 0, -this.target.y);
-    const rc = T.dot(right) + (px - w / 2) * this.mpp, uc = T.dot(up) + (h / 2 - py) * this.mpp;
-    const d = T.dot(dir);
-    const o = right.clone().multiplyScalar(rc).addScaledVector(up, uc).addScaledVector(dir, d);
-    const t = o.y / dir.y;
-    o.addScaledVector(dir, -t);
-    return new THREE.Vector2(o.x, -o.z);
-  }
-
-  // CSS pixel of a world point (x, y, height)
-  screenOf(x, y, z = 0) {
-    const { right, up } = this.basis();
-    const { w, h } = this.size;
-    const T = new THREE.Vector3(this.target.x, 0, -this.target.y);
-    const P = new THREE.Vector3(x, z, -y);
-    return { x: w / 2 + (P.dot(right) - T.dot(right)) / this.mpp, y: h / 2 - (P.dot(up) - T.dot(up)) / this.mpp };
-  }
-
+  // ---------- picking ----------
   pick(px, py) {
     const { w, h } = this.size;
-    const cam = this.cam;
-    const T = new THREE.Vector3(this.target.x, 0, -this.target.y);
-    const { right, up } = this.view;
-    const sx = T.dot(right) - cam.position.dot(right), sy = T.dot(up) - cam.position.dot(up);
-    // a tiny ortho window around the pointer
-    const x = (px - w / 2) * this.mpp + sx, y = (h / 2 - py) * this.mpp + sy;
-    const pc = cam.clone();
-    pc.left = x - 0.01; pc.right = x + 0.01; pc.top = y + 0.01; pc.bottom = y - 0.01;
+    const pc = this.cam.clone();
+    pc.setViewOffset(w, h, px, py, 1, 1);
     pc.updateProjectionMatrix();
     pc.layers.set(1);
     const r = this.renderer;
-    this.scene.overrideMaterial = this.idMat;
-    const vis = []; this.scene.traverse((o) => { if (o.isInstancedMesh && o.visible) { vis.push(o); o.visible = false; } });
+    const fog = this.scene.fog;
+    this.scene.overrideMaterial = this.idMat; this.scene.fog = null;
     r.setRenderTarget(this.pickRT);
     r.setClearColor(0x000000, 1); r.clear();
     r.render(this.scene, pc);
     r.setRenderTarget(null);
-    this.scene.overrideMaterial = null;
-    for (const o of vis) o.visible = true;
+    this.scene.overrideMaterial = null; this.scene.fog = fog;
     const buf = new Uint8Array(4);
     r.readRenderTargetPixels(this.pickRT, 0, 0, 1, 1, buf);
     return buf[0] + buf[1] * 256 + buf[2] * 65536;
   }
-
   select(id) { this.sel = id || 0; this.U.uSel.value = this.sel; this.dirty = true; this.emit('select', this.sel, this.info.get(this.sel)); }
   setHover(id) { if (id === this.hover) return; this.hover = id; this.U.uHover.value = id; this.dirty = true; this.renderer.domElement.style.cursor = id ? 'pointer' : ''; }
 
-  // ---------- controls ----------
+  // ---------- controls: drag to pan, right-drag / shift-drag to orbit, wheel / pinch to zoom ----------
   bindControls() {
     const el = this.renderer.domElement;
+    el.tabIndex = 0;
     const ptrs = new Map();
-    let last = null, moved = 0, vel = new THREE.Vector2(), lastT = 0, pinch = null;
-    const forward = () => { const { up } = this.basis(); return new THREE.Vector2(up.x, -up.z).normalize(); };
-    const rightG = () => { const { right } = this.basis(); return new THREE.Vector2(right.x, -right.z).normalize(); };
-    const panBy = (dx, dy) => {
-      const f = forward(), rg = rightG();
-      this.target.addScaledVector(rg, -dx * this.mpp).addScaledVector(f, (dy * this.mpp) / Math.sin(ELEV));
-      this.emit('move');
-    };
-    this.panBy = panBy;
+    let mode = null, grab = null, last = null, moved = 0, lastT = 0, pinch = null;
+    const vel = new THREE.Vector2();
+    const rect = () => el.getBoundingClientRect();
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId);
-      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      last = { x: e.clientX, y: e.clientY }; moved = 0; vel.set(0, 0); lastT = performance.now();
-      gsap?.killTweensOf(this.target); this.inertia && cancelAnimationFrame(this.inertia);
+      const r = rect();
+      ptrs.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+      moved = 0; vel.set(0, 0); lastT = performance.now();
+      gsap?.killTweensOf(this.flyState || {});
+      cancelAnimationFrame(this.inertia);
       this.emit('interact');
-      if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mpp: this.mpp }; }
+      const p = ptrs.get(e.pointerId);
+      last = { ...p };
+      if (ptrs.size === 2) {
+        const [a, b] = [...ptrs.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), ang: Math.atan2(b.y - a.y, b.x - a.x), dist: this.dist, yaw: this.yaw, my: (a.y + b.y) / 2, pitch: this.pitch,
+          mid: this.groundAt((a.x + b.x) / 2, (a.y + b.y) / 2) };
+        mode = 'pinch';
+      } else {
+        mode = e.button === 2 || e.shiftKey || e.altKey ? 'rotate' : 'pan';
+        grab = this.groundAt(p.x, p.y);
+      }
     });
     el.addEventListener('pointermove', (e) => {
+      const r = rect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
       if (!ptrs.has(e.pointerId)) {
         if (e.pointerType === 'mouse' && !e.buttons) {
-          const r = el.getBoundingClientRect();
           clearTimeout(this.hoverT);
-          this.hoverT = setTimeout(() => this.setHover(this.pick(e.clientX - r.left, e.clientY - r.top)), 40);
+          this.hoverT = setTimeout(() => this.setHover(this.pick(x, y)), 50);
         }
         return;
       }
-      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (ptrs.size === 2 && pinch) {
+      ptrs.set(e.pointerId, { x, y });
+      if (mode === 'pinch' && ptrs.size === 2) {
         const [a, b] = [...ptrs.values()];
-        this.mpp = pinch.mpp * (pinch.d / Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)));
-        moved = 99; return;
+        const d = Math.hypot(a.x - b.x, a.y - b.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
+        this.dist = pinch.dist * (pinch.d / Math.max(10, d));
+        this.yaw = pinch.yaw - (ang - pinch.ang);
+        this.pitch = pinch.pitch + (((a.y + b.y) / 2 - pinch.my) / this.size.h) * 1.5;
+        this.updateCamera();
+        const g = this.groundAt((a.x + b.x) / 2, (a.y + b.y) / 2);
+        this.target.add(pinch.mid.clone().sub(g));
+        moved = 99; this.emit('move'); return;
       }
-      const dx = e.clientX - last.x, dy = e.clientY - last.y;
+      const dx = x - last.x, dy = y - last.y;
       moved += Math.abs(dx) + Math.abs(dy);
-      panBy(dx, dy);
-      const now = performance.now(), dt = Math.max(1, now - lastT);
-      vel.set(dx / dt, dy / dt).multiplyScalar(16);
-      last = { x: e.clientX, y: e.clientY }; lastT = now;
+      if (mode === 'rotate') {
+        this.yaw -= dx * 0.006;
+        this.pitch += dy * 0.004;
+      } else if (mode === 'pan' && grab) {
+        this.updateCamera();
+        const g = this.rayGround(x, y);
+        if (g) {
+          const before = this.target.clone();
+          this.target.add(grab.clone().sub(g));
+          this.clampView();
+          const now = performance.now(), dtm = Math.max(1, now - lastT);
+          vel.copy(this.target.clone().sub(before)).multiplyScalar(16 / dtm);
+          lastT = now;
+        }
+      }
+      last = { x, y };
       this.setHover(0);
+      this.emit('move');
     });
     const end = (e) => {
       if (!ptrs.has(e.pointerId)) return;
       ptrs.delete(e.pointerId);
-      if (ptrs.size < 2) pinch = null;
-      if (ptrs.size) { const p = [...ptrs.values()][0]; last = { x: p.x, y: p.y }; return; }
-      if (moved < 6 && e.type === 'pointerup') {
-        const r = el.getBoundingClientRect();
+      if (ptrs.size === 1) { const p = [...ptrs.values()][0]; last = { ...p }; mode = 'pan'; grab = this.groundAt(p.x, p.y); return; }
+      if (ptrs.size) return;
+      if (moved < 6 && e.type === 'pointerup' && mode === 'pan') {
+        const r = rect();
         this.select(this.pick(e.clientX - r.left, e.clientY - r.top));
+        mode = null;
         return;
       }
-      if (performance.now() - lastT < 80 && vel.length() > 0.5) {
+      if (mode === 'pan' && performance.now() - lastT < 80 && vel.length() > 0.05) {
         const step = () => {
           vel.multiplyScalar(0.92);
-          panBy(vel.x, vel.y);
-          if (vel.length() > 0.15) this.inertia = requestAnimationFrame(step);
+          this.target.add(vel);
+          this.emit('move');
+          if (vel.length() > 0.02) this.inertia = requestAnimationFrame(step);
         };
         this.inertia = requestAnimationFrame(step);
       }
+      mode = null;
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const r = el.getBoundingClientRect();
+      const r = rect();
       const px = e.clientX - r.left, py = e.clientY - r.top;
       const before = this.groundAt(px, py);
-      this.mpp *= Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
-      this.clampView(); this.updateCamera();
+      this.dist *= Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0012));
+      this.updateCamera();
       const after = this.groundAt(px, py);
       this.target.add(before.sub(after));
       this.emit('interact'); this.emit('move');
     }, { passive: false });
     el.addEventListener('dblclick', (e) => {
-      const r = el.getBoundingClientRect();
-      this.zoomTo(this.mpp / 2.2, this.groundAt(e.clientX - r.left, e.clientY - r.top));
+      const r = rect();
+      this.flyTo(this.groundAt(e.clientX - r.left, e.clientY - r.top), this.dist / 2.2);
     });
     addEventListener('keydown', (e) => {
-      if (e.target.closest?.('input, textarea')) return;
-      const k = e.key, s = 80;
-      if (k === 'ArrowLeft') panBy(s, 0); else if (k === 'ArrowRight') panBy(-s, 0);
-      else if (k === 'ArrowUp') panBy(0, s); else if (k === 'ArrowDown') panBy(0, -s);
-      else if (k === '+' || k === '=') this.zoomTo(this.mpp / 1.6);
-      else if (k === '-' || k === '_') this.zoomTo(this.mpp * 1.6);
-      else if (k === 'q' || k === 'Q') this.rotate(-1);
-      else if (k === 'e' || k === 'E') this.rotate(1);
+      if (e.target.closest?.('input, textarea, [role="slider"]')) return;
+      const k = e.key, s = this.dist * 0.15;
+      const fwd = new THREE.Vector2(-Math.sin(this.yaw), Math.cos(this.yaw)), rt = new THREE.Vector2(Math.cos(this.yaw), Math.sin(this.yaw));
+      if (k === 'ArrowLeft') this.target.addScaledVector(rt, -s);
+      else if (k === 'ArrowRight') this.target.addScaledVector(rt, s);
+      else if (k === 'ArrowUp') this.target.addScaledVector(fwd, s);
+      else if (k === 'ArrowDown') this.target.addScaledVector(fwd, -s);
+      else if (k === '+' || k === '=') this.flyTo(null, this.dist / 1.6);
+      else if (k === '-' || k === '_') this.flyTo(null, this.dist * 1.6);
+      else if (k === 'q' || k === 'Q') this.rotateBy(-Math.PI / 4);
+      else if (k === 'e' || k === 'E') this.rotateBy(Math.PI / 4);
       else return;
       this.emit('move');
     });
   }
 
-  zoomTo(mpp, at) {
-    const from = { m: this.mpp, x: this.target.x, y: this.target.y };
-    const to = { m: Math.min(this.maxMpp(), Math.max(0.08, mpp)), x: at ? at.x : this.target.x, y: at ? at.y : this.target.y };
-    if (!gsap) { this.mpp = to.m; this.target.set(to.x, to.y); return; }
-    const o = { k: 0 };
-    gsap.to(o, { k: 1, duration: 0.8, ease: 'power3.inOut', onUpdate: () => {
-      this.mpp = Math.exp(Math.log(from.m) + (Math.log(to.m) - Math.log(from.m)) * o.k);
-      this.target.set(from.x + (to.x - from.x) * o.k, from.y + (to.y - from.y) * o.k);
-    }, onComplete: () => this.emit('move') });
+  flyTo(at, dist, { yaw, pitch, duration = 1.0 } = {}) {
+    const to = { x: at ? at.x : this.target.x, y: at ? at.y : this.target.y, ld: Math.log(clamp(dist ?? this.dist, 90, this.maxDist())), yaw: yaw ?? this.yaw, pitch: pitch ?? this.pitch };
+    if (!gsap) { this.target.set(to.x, to.y); this.dist = Math.exp(to.ld); this.yaw = to.yaw; this.pitch = to.pitch; return null; }
+    const o = this.flyState = { x: this.target.x, y: this.target.y, ld: Math.log(this.dist), yaw: this.yaw, pitch: this.pitch };
+    return gsap.to(o, { ...to, duration, ease: 'power3.inOut',
+      onUpdate: () => { this.target.set(o.x, o.y); this.dist = Math.exp(o.ld); this.yaw = o.yaw; this.pitch = o.pitch; },
+      onComplete: () => this.emit('move') });
   }
+  rotateBy(a) { this.flyTo(null, null, { yaw: this.yaw + a, duration: 0.8 }); }
 
-  rotate(steps) {
-    const to = this.azim + (steps * Math.PI) / 2;
-    if (gsap) gsap.to(this, { azim: to, duration: 0.9, ease: 'power3.inOut', onComplete: () => this.emit('move') });
-    else { this.azim = to; this.emit('move'); }
-  }
-
-  snapshot() {
-    this.dirty = true; this.frame();
-    return this.renderer.domElement;
-  }
+  snapshot() { this.dirty = true; this.frame(); return this.renderer.domElement; }
 
   destroy() {
     cancelAnimationFrame(this.raf);
