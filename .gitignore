@@ -1,0 +1,11 @@
+node_modules/
+maps/*/osm.json
+maps/*/scene.json
+maps/*/ground/
+maps/*/poster-*.png
+maps/*/flyover-*.mp4
+maps/*/ai/
+.env
+*.log
+.DS_Store
+maps/*/tiles/

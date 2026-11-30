@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>国内城市 · 实时 3D</title>
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+<style>
+  #amap { position: fixed; inset: 0; }
+  .search { top: 16px; left: 16px; padding: 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; max-width: calc(100vw - 32px); }
+  .search input { font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 220px; background: #fff; }
+  .note { font-size: 12px; color: var(--ink-2); width: 100%; margin: 2px 2px 0; }
+  .keybox { top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 20px; width: min(420px, calc(100vw - 32px)); }
+  .keybox h2 { margin: 0 0 6px; font-size: 17px; }
+  .keybox p { margin: 0 0 12px; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+  .keybox input { display: block; width: 100%; margin-bottom: 8px; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+</style>
+</head>
+<body class="map">
+<div id="amap"></div>
+
+<form class="panel search" id="search" hidden>
+  <input id="q" placeholder="地址、小区或学校，如：北京大学" autocomplete="off">
+  <button class="btn" type="submit">去这里</button>
+  <div class="seg" id="looks" role="group">
+    <button type="button" data-look="day" aria-pressed="true">白天</button>
+    <button type="button" data-look="night" aria-pressed="false">夜景</button>
+  </div>
+  <button class="btn" type="button" id="spin" aria-pressed="false">环绕</button>
+  <div class="note">实时地图由高德地图提供，楼体为高德 3D 建筑；本页不保存任何地图数据。</div>
+</form>
+
+<form class="panel keybox" id="keybox" hidden>
+  <h2>填入你的高德 Web 端 Key</h2>
+  <p>国内城市使用高德地图官方 JS API 实时显示（含审图号）。Key 只存在你的浏览器里。在高德开放平台申请「Web端(JS API)」Key；2021 年 12 月后申请的还需要安全密钥。</p>
+  <input id="k" placeholder="Key" required>
+  <input id="c" placeholder="安全密钥（securityJsCode，可选）">
+  <button class="btn" type="submit">开始</button>
+</form>
+
+<script>
+const LS = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const $ = (id) => document.getElementById(id);
+const key = LS.get('amapKey'), code = LS.get('amapCode');
+if (!key) {
+  $('keybox').hidden = false;
+  $('keybox').addEventListener('submit', (e) => {
+    e.preventDefault();
+    LS.set('amapKey', $('k').value.trim());
+    LS.set('amapCode', $('c').value.trim());
+    location.reload();
+  });
+} else {
+  if (code) window._AMapSecurityConfig = { securityJsCode: code };
+  const s = document.createElement('script');
+  s.src = 'https://webapi.amap.com/maps?v=2.0&plugin=AMap.Geocoder&key=' + encodeURIComponent(key);
+  s.onload = start;
+  document.head.append(s);
+}
+
+const LOOKS = {
+  day: { style: 'amap://styles/whitesmoke', bg: '#e9e6df' },
+  night: { style: 'amap://styles/dark', bg: '#0f1115' },
+};
+
+function start() {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const center = hash.has('c') ? hash.get('c').split(',').map(Number) : [116.3975, 39.9087];
+  let look = LOOKS[hash.get('look')] ? hash.get('look') : 'day';
+  const map = new AMap.Map('amap', {
+    viewMode: '3D', zoom: +(hash.get('z') || 17.5), center, pitch: +(hash.get('p') || 55), rotation: +(hash.get('r') || -30),
+    showBuildingBlock: true, features: ['bg', 'road', 'building'], mapStyle: LOOKS[look].style,
+    showLabel: false, skyColor: LOOKS[look].bg,
+  });
+  window.cnMap = map;
+  $('search').hidden = false;
+
+  function setLook(l) {
+    look = l;
+    map.setMapStyle(LOOKS[l].style);
+    document.body.classList.toggle('dark', l === 'night');
+    for (const b of $('looks').children) b.setAttribute('aria-pressed', String(b.dataset.look === l));
+    writeHash();
+  }
+  for (const b of $('looks').children) b.addEventListener('click', () => setLook(b.dataset.look));
+
+  function writeHash() {
+    const c = map.getCenter();
+    const h = new URLSearchParams({ c: `${c.lng.toFixed(5)},${c.lat.toFixed(5)}`, z: map.getZoom().toFixed(1), p: map.getPitch().toFixed(0), r: map.getRotation().toFixed(0), look });
+    history.replaceState(null, '', '#' + h);
+  }
+  map.on('moveend', writeHash);
+
+  const geocoder = new AMap.Geocoder();
+  $('search').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = $('q').value.trim();
+    if (!q) return;
+    geocoder.getLocation(q, (status, result) => {
+      if (status === 'complete' && result.geocodes.length) {
+        map.setZoomAndCenter(17.5, result.geocodes[0].location, false, 1200);
+      }
+    });
+  });
+
+  let spinTimer = null;
+  $('spin').addEventListener('click', () => {
+    if (spinTimer) { clearInterval(spinTimer); spinTimer = null; $('spin').setAttribute('aria-pressed', 'false'); return; }
+    $('spin').setAttribute('aria-pressed', 'true');
+    spinTimer = setInterval(() => map.setRotation(map.getRotation() + 0.25, true), 16);
+  });
+  if (look !== 'day') setLook(look);
+}
+</script>
+</body>
+</html>

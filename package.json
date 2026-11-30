@@ -1,0 +1,35 @@
+{
+  "name": "citydiorama",
+  "version": "0.1.0",
+  "description": "Turn any place into a detailed city model you can pan, zoom and share. Built from OpenStreetMap data.",
+  "scripts": {
+    "serve": "node src/serve.mjs . 8080"
+  },
+  "keywords": [
+    "city-model",
+    "diorama",
+    "3d",
+    "openstreetmap",
+    "map",
+    "deep-zoom",
+    "three.js"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "openseadragon": "^5.0.1",
+    "playwright-core": "^1.49.1",
+    "sharp": "^0.33.5",
+    "three": "^0.170.0"
+  },
+  "bin": {
+    "citydiorama": "bin/citydiorama.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LynShen-Team/citydiorama"
+  }
+}

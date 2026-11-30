@@ -1,0 +1,32 @@
+{
+  "id": "paris-centre",
+  "title": "Paris",
+  "bbox": [
+    48.85,
+    2.335,
+    48.862,
+    2.355
+  ],
+  "created": "2026-11-30",
+  "styles": [
+    "day",
+    "dusk",
+    "night",
+    "snow"
+  ],
+  "attribution": "© OpenStreetMap contributors",
+  "stats": {
+    "buildings": 2859,
+    "trees": 3048,
+    "widthM": 1465,
+    "heightM": 1326
+  },
+  "title_zh": "巴黎",
+  "subtitle": "Île de la Cité & the Louvre",
+  "subtitle_zh": "西岱岛与卢浮宫",
+  "image": {
+    "width": 11844,
+    "height": 8349,
+    "scale": 6
+  }
+}

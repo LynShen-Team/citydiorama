@@ -1,0 +1,32 @@
+{
+  "id": "sf-downtown",
+  "title": "San Francisco",
+  "subtitle": "Downtown & the Embarcadero",
+  "bbox": [
+    37.7855,
+    -122.4125,
+    37.8035,
+    -122.3875
+  ],
+  "created": "2026-11-30",
+  "styles": [
+    "day",
+    "night",
+    "dusk",
+    "snow"
+  ],
+  "attribution": "© OpenStreetMap contributors",
+  "stats": {
+    "buildings": 3683,
+    "trees": 3085,
+    "widthM": 2199,
+    "heightM": 1990
+  },
+  "title_zh": "旧金山",
+  "subtitle_zh": "市中心与内河码头",
+  "image": {
+    "width": 17773,
+    "height": 13435,
+    "scale": 6
+  }
+}
