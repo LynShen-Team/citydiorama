@@ -71,23 +71,18 @@ const WX_NOTE = ZH ? { clear: '晴朗', cloudy: '多云', rain: '下雨 · 车�
 
 // ticks: every 3 hours, plus sunrise and sunset
 const ticks = $('ticks');
-for (let h = 0; h <= 24; h += 3) { const s = document.createElement('span'); s.style.left = `${(h / 24) * 100}%`; s.textContent = String(h).padStart(2, '0'); ticks.append(s); }
+for (let h = 0; h <= 24; h += 6) { const s = document.createElement('span'); s.style.left = `${(h / 24) * 100}%`; s.textContent = String(h).padStart(2, '0'); ticks.append(s); }
 
 function paintTime() {
-  const [, name, desc] = period(hours);
+  const [, name] = period(hours);
   const txt = clockText(hours);
-  $('clock').textContent = txt; $('clock2').textContent = txt;
-  $('phase').textContent = name; $('phase2').textContent = name;
-  $('pName').textContent = name; $('pTime').textContent = txt;
-  const d = demandAt(hours);
-  $('pDesc').innerHTML = `${d > 0.85 ? `<span class="tag">${ZH ? '拥堵' : 'Busy'}</span>` : ''}${desc}`;
-  $('sunNote').textContent = ZH ? '日出 06:12 · 日落 19:18（示意）' : 'Sunrise 06:12 · sunset 19:18 (illustrative)';
+  $('clock').textContent = txt;
+  $('phase').textContent = name;
   const pct = (hours / 24) * 100;
   $('knob').style.left = `${pct}%`; $('fill').style.width = `${pct}%`;
   $('slider').setAttribute('aria-valuenow', hours.toFixed(1));
   $('slider').setAttribute('aria-valuetext', `${txt} ${name}`);
   pressed($('speeds'), (b) => (b.dataset.s === 'live' ? live : !live && +b.dataset.s === speed));
-  pressed($('quickTime'), (b) => !live && Math.abs(+b.dataset.h - hours) < 0.05);
 }
 function applyTime() { world.setHours(hours); paintTime(); }
 applyTime();
@@ -117,10 +112,6 @@ function tweenTo(h, duration = 1.4) {
   const o = { h: hours };
   gsap.to(o, { h: to, duration, ease: 'power2.inOut', onUpdate: () => { hours = o.h % 24; applyTime(); } });
 }
-$('quickTime').addEventListener('click', (e) => {
-  const b = e.target.closest('button'); if (!b) return;
-  live = false; speed = 1; setPlaying(false); tweenTo(+b.dataset.h); writeHash();
-});
 function hoursFromEvent(e) {
   const r = $('slider').getBoundingClientRect();
   return Math.min(23.99, Math.max(0, ((e.clientX - r.left) / r.width) * 24));
@@ -154,18 +145,18 @@ let showLabels = true;
 for (const inp of $('layers').querySelectorAll('input')) inp.addEventListener('change', () => {
   if (inp.dataset.l === 'labels') { showLabels = inp.checked; drawLabels(); } else world.setLayer(inp.dataset.l, inp.checked);
 });
-let density = 18;
-pressed($('density'), (b) => +b.dataset.d === density);
-$('density').addEventListener('click', (e) => {
-  const b = e.target.closest('button'); if (!b) return;
-  density = +b.dataset.d; pressed($('density'), (x) => x === b); drawLabels();
-});
-$('ctrlToggle').addEventListener('click', () => {
-  const c = $('ctrl').classList.toggle('collapsed');
-  $('ctrlToggle').setAttribute('aria-expanded', String(!c));
-});
-if (matchMedia('(max-width: 760px)').matches) $('ctrl').classList.add('collapsed');
-if (!gsap || reducedMotion) $('ctrl').classList.add('ready');
+let density = 8;
+function setPanel(open) {
+  const el = $('ctrl');
+  $('gear').setAttribute('aria-expanded', String(open));
+  if (open) {
+    el.hidden = false;
+    if (gsap && !reducedMotion) gsap.fromTo(el, { opacity: 0, y: -8, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.35, ease: 'power3.out' });
+  } else if (gsap && !reducedMotion) gsap.to(el, { opacity: 0, y: -6, duration: 0.2, ease: 'power2.in', onComplete: () => { el.hidden = true; } });
+  else el.hidden = true;
+}
+$('gear').addEventListener('click', () => setPanel($('ctrl').hidden));
+world.on('interact', () => { if (!$('ctrl').hidden) setPanel(false); });
 
 // ---------- stats ----------
 const nf = new Intl.NumberFormat(ZH ? 'zh-CN' : 'en');
@@ -173,14 +164,12 @@ setInterval(() => {
   const s = world.stats;
   if (!s) return;
   $('sCars').textContent = nf.format(s.cars);
-  $('sSpeed').textContent = s.avgKmh.toFixed(1);
-  $('sJam').textContent = s.congestion.toFixed(1);
-  $('sJammed').textContent = nf.format(s.jammed);
-  $('sWeatherNote').textContent = WX_NOTE[weather];
-  const note = $('sJamNote');
-  note.textContent = s.congestion > 5.5 ? (ZH ? '拥堵' : 'Heavy') : s.congestion > 3 ? (ZH ? '缓行' : 'Slow') : (ZH ? '通畅' : 'Free flow');
-  note.classList.toggle('warn', s.congestion > 5.5);
-}, 500);
+  $('sSpeed').textContent = s.avgKmh.toFixed(0);
+  const jam = $('sJam');
+  jam.textContent = s.congestion > 5.5 ? (ZH ? '拥堵' : 'Heavy traffic') : s.congestion > 3 ? (ZH ? '缓行' : 'Slow') : (ZH ? '通畅' : 'Free flow');
+  jam.classList.toggle('warn', s.congestion > 5.5);
+  $('stats').title = `${WX_NOTE[weather]} · ${ZH ? '拥堵指数' : 'congestion'} ${s.congestion.toFixed(1)}/10`;
+}, 800);
 
 // ---------- landmark labels ----------
 const labelEls = new Map();
@@ -195,13 +184,13 @@ function drawLabels() {
     cand.sort((a, b) => b[4] - a[4]);
     const { w, h } = world.size;
     for (const [x, y, hgt, id] of cand) {
-      if (shown.size >= density) break;
+      if (shown.size >= (world.dist > 1600 ? Math.min(5, density) : density)) break;
       const info = world.info.get(id);
       if (!info) continue;
       const p = world.project(x, y, hgt + 6);
-      if (!p.front || p.x < 20 || p.x > w - 20 || p.y < 60 || p.y > h - 110) continue;
+      if (!p.front || p.x < 24 || p.x > w - 160 || p.y < 90 || p.y > h - 100) continue;
       const name = (ZH ? info.name_zh || info.name : info.name_en || info.name) || '';
-      const wpx = 30 + name.length * (ZH ? 12 : 6.6), box = [p.x - 6, p.y - 44, p.x + wpx, p.y - 14];
+      const wpx = 26 + name.length * (ZH ? 11 : 6), box = [p.x - 12, p.y - 42, p.x + wpx + 12, p.y - 8];
       if (placed.some((b) => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]))) continue;
       placed.push(box);
       shown.add(id);
@@ -217,7 +206,7 @@ function drawLabels() {
       }
       el.classList.remove('hidden');
       el.classList.toggle('on', world.sel === id);
-      el.style.transform = `translate(${(p.x - 10).toFixed(1)}px, ${(p.y - 44).toFixed(1)}px)`;
+      el.style.transform = `translate(${(p.x - 8).toFixed(1)}px, ${(p.y - 34).toFixed(1)}px)`;
     }
   }
   for (const [id, el] of labelEls) {
@@ -275,7 +264,6 @@ function startTour() {
   world.select(0);
   document.body.classList.add('touring');
   $('tour').setAttribute('aria-pressed', 'true');
-  $('tour').textContent = t('stop');
   const stops = meta.tour || [[0.5, 0.5, 0.5, 0.75], [0.42, 0.56, 0.16, 0.55], [0.58, 0.52, 0.12, 0.5], [0.62, 0.4, 0.2, 0.62], [0.4, 0.42, 0.15, 0.5], [0.5, 0.5, 0.45, 0.8]];
   const o = { x: world.target.x, y: world.target.y, ld: Math.log(world.dist), yaw: world.yaw, pitch: world.pitch };
   tour = gsap.timeline({ repeat: -1, onUpdate: () => { world.target.set(o.x, o.y); world.dist = Math.exp(o.ld); world.yaw = o.yaw; world.pitch = o.pitch; } });
@@ -287,7 +275,6 @@ function stopTour() {
   tour?.kill(); tour = null;
   document.body.classList.remove('touring');
   $('tour').setAttribute('aria-pressed', 'false');
-  $('tour').textContent = t('flyOver');
   writeHash();
 }
 $('tour').addEventListener('click', () => (tour ? stopTour() : startTour()));
@@ -325,12 +312,10 @@ $('poster').addEventListener('click', async () => {
 
 // ---------- intro: drop in from high above ----------
 if (gsap && !reducedMotion) {
-  gsap.timeline({ defaults: { ease: 'expo.out' }, onComplete: () => { gsap.set('.ctrl, .period, .stats, .timeline', { clearProps: 'transform,opacity' }); $('ctrl').classList.add('ready'); } })
-    .from('.hdr > *', { y: -14, opacity: 0, duration: 1, stagger: 0.06 }, 0.2)
-    .from('.stats', { y: -16, opacity: 0, duration: 1 }, 0.35)
-    .from('.ctrl', { x: 30, opacity: 0, duration: 1.1 }, 0.45)
-    .from('.period', { x: -30, opacity: 0, duration: 1.1 }, 0.5)
-    .from('.timeline', { y: 30, opacity: 0, duration: 1.1 }, 0.4);
+  gsap.timeline({ defaults: { ease: 'expo.out' }, onComplete: () => gsap.set('.hdr, .topright, .dock', { clearProps: 'opacity,y' }) })
+    .from('.hdr', { y: -12, opacity: 0, duration: 1 }, 0.2)
+    .from('.topright', { y: -12, opacity: 0, duration: 1 }, 0.3)
+    .from('.dock', { y: 24, opacity: 0, duration: 1.1 }, 0.35);
   if (!hash.has('x')) {
     const d = world.dist, p = world.pitch;
     world.dist = d * 1.9; world.pitch = 1.2; world.yaw -= 0.5;

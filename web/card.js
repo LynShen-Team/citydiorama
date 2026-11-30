@@ -46,7 +46,7 @@ export class InfoCard {
     const wiki = i.wikipedia ? (() => { const [lang, ...rest] = i.wikipedia.split(':'); return `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(rest.join(':'))}`; })() : null;
     this.card.innerHTML = `
       <button class="bclose" aria-label="${L.close}">×</button>
-      <div class="kicker">${esc(typeLabel)}${kindKey ? ` · ${esc(String(kindKey).replace(/_/g, ' '))}` : ''}</div>
+      ${name ? `<div class="kicker">${esc(typeLabel)}${kindKey ? ` · ${esc(String(kindKey).replace(/_/g, ' '))}` : ''}</div>` : ''}
       <h2>${esc(name || typeLabel)}</h2>
       ${altName ? `<div class="alt">${esc(altName)}</div>` : ''}
       ${facts.length ? `<dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
