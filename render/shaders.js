@@ -31,6 +31,25 @@ export const OBJ_HEAD = /* glsl */ `
   void facadeBase(inout vec3 c, inout float rough, inout float metal, inout vec3 emit);
   void facade(inout vec3 c, inout float rough, inout float metal, inout vec3 emit) {
     facadeBase(c, rough, metal, emit);
+    // far away the window grid is smaller than a pixel: blend towards its average instead of aliasing into noise
+    int kf = int(vInfo.x + 0.5);
+    vec3 nf = normalize(vWNrm);
+    if (kf <= 4 && nf.y < 0.6) {
+      vec2 tf = normalize(vec2(-nf.z, nf.x));
+      float uf = dot(vWPos.xz, tf), yf = vWPos.y;
+      float fw = max(fwidth(uf) / 2.6, fwidth(yf) / 3.3);
+      float kk = smoothstep(0.3, 0.75, fw);
+      if (kk > 0.0) {
+        int vf = int(fract(vInfo.y * 7.31) * 8.0);
+        vec3 wall = uWalls[kf * 8 + vf];
+        float wf = kf == 2 ? 0.7 : 0.3;
+        vec3 avg = mix(wall, mix(uGlass, uSkyRefl, 0.45), wf) * (yf - vInfo.w < 0.5 ? 0.8 : 1.0);
+        float on = hash(vec2(floor(yf / 23.0) + floor(uf / 17.0) * 3.1, vInfo.y * 57.0));
+        vec3 avgEmit = vec3(1.0, 0.66, 0.32) * uLit * wf * (0.04 + 0.3 * on * on * on) * 0.45;
+        c = mix(c, avg * (1.0 - uLit * 0.55), kk); emit = mix(emit, avgEmit, kk);
+        rough = mix(rough, 0.6, kk); metal = mix(metal, 0.1, kk);
+      }
+    }
     if (vId > 0.5 && abs(vId - uSel) < 0.5) { c = mix(c, vec3(1.0, 0.84, 0.5), 0.2); emit += c * 0.06; }
     else if (vId > 0.5 && abs(vId - uHover) < 0.5) { c = mix(c, vec3(1.0, 0.96, 0.88), 0.12); }
   }
@@ -137,6 +156,7 @@ export const GROUND_HEAD = /* glsl */ `
   uniform vec3 uGround[16];
   uniform vec3 uGroundSnow[16];
   uniform float uSnow;
+  uniform float uWet;
   varying vec3 vWPos;
   ${NOISE}
   void groundShade(inout vec3 c, inout float rough, inout float metal) {
@@ -177,6 +197,12 @@ export const GROUND_HEAD = /* glsl */ `
     } else if (cls == 8) { c *= 0.75 + 0.35 * grain; }               // ballast
     else if (cls == 0 || cls == 13 || cls == 3) { c *= 0.9 + 0.14 * fbm(xy * 0.3) + 0.04 * grain; }
     c *= 1.0 - ao * 0.55;
+    if (uWet > 0.0 && cls != 4 && cls != 1 && cls != 2 && cls != 12) {   // wet paving: darker, glossy, puddles
+      float puddle = smoothstep(0.55, 0.7, fbm(xy * 0.18));
+      c *= 1.0 - 0.28 * uWet - 0.15 * uWet * puddle;
+      rough = mix(rough, 0.18 - 0.1 * puddle, uWet);
+      metal = mix(metal, 0.15, uWet * puddle);
+    }
   }
 `;
 

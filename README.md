@@ -55,7 +55,10 @@ node bin/citydiorama.mjs video  --id kyoto --style day --seconds 20   # needs ff
 
 ## The viewer is a game-style renderer
 
-The web viewer renders the city live in your browser (three.js). The map is cut into 256 m chunks; only the chunks
+The web viewer is a live city sandbox in your browser (three.js): an orbit camera over a model board, moving
+traffic (cars follow every OSM lane, with rush hours, congestion stats and headlights at night), weather (clear,
+cloudy, rain, storm, snow, fog), a 24-hour timeline you can play at 60× or 600×, and floating landmark labels.
+It renders the city live. The map is cut into 256 m chunks; only the chunks
 around the camera are downloaded and built, and new ones grow out of the ground as you pan, like a game world.
 The frame fills the whole window. Pixel mode renders at a third of the screen resolution and posterises it with a
 world-locked dither pattern and depth outlines; the sun, shadows, lit windows and street lamps follow the time

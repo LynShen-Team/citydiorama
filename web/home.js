@@ -45,9 +45,13 @@ async function showCity(i) {
   hero.world = await new World(el, { mapBase: `${MAPS}/${m.id}`, pixel: true, interactive: false }).init();
   const w = hero.world, W = w.meta.widthM, H = w.meta.heightM;
   w.setHours(nowH());
-  const [a, b] = m.hero || [[0.45, 0.45, 0.3], [0.55, 0.52, 0.36]];
-  const cam = { x: a[0] * W, y: a[1] * H, z: a[2] };
-  w.target.set(cam.x, cam.y); w.mpp = cam.z;
+  const [a, b] = m.hero || [[0.45, 0.45, 0.2], [0.55, 0.52, 0.26]];
+  const M = Math.max(W, H);
+  const cam = { x: a[0] * W, y: a[1] * H, d: a[2] * M, yaw: Math.PI / 4 - 0.25 };
+  w.instant = false;
+  w.pitch = 0.62;
+  const apply = () => { w.target.set(cam.x, cam.y); w.dist = cam.d; w.yaw = cam.yaw; };
+  apply();
   $('heroName').textContent = localized(m, 'title');
   $('heroSub').textContent = localized(m, 'subtitle');
   $('enterCity').textContent = localized(m, 'title');
@@ -57,7 +61,7 @@ async function showCity(i) {
   gsap.to(el, { opacity: 1, duration: 1.2, ease: 'power2.out', delay: 0.3 });
   const DUR = 14;
   hero.tween = gsap.timeline({ onComplete: () => showCity((hero.i + 1) % maps.length) })
-    .to(cam, { x: b[0] * W, y: b[1] * H, z: b[2], duration: DUR, ease: 'sine.inOut', onUpdate: () => { w.target.set(cam.x, cam.y); w.mpp = cam.z; } }, 0)
+    .to(cam, { x: b[0] * W, y: b[1] * H, d: b[2] * M, yaw: Math.PI / 4 + 0.25, duration: DUR, ease: 'sine.inOut', onUpdate: apply }, 0)
     .fromTo($('heroDots').children[i].firstChild, { scaleX: 0 }, { scaleX: 1, duration: DUR, ease: 'none' }, 0);
 }
 

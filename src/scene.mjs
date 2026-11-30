@@ -519,24 +519,45 @@ export async function buildScene(osm, bbox, outDir) {
   }
 
   // ---------- cars on roads and in car parks ----------
-  const cars = []; // [x, y, heading, colour, length]
+  const cars = []; // parked cars: [x, y, heading, colour, length]
+  // Moving traffic: one polyline per lane and direction, cut into pieces of at most ~300 m.
+  // [speedKmh, x0, y0, x1, y1, ...]; cars drive along it at runtime.
+  const lanes = [];
+  const SPEED = { motorway: 70, trunk: 60, primary: 45, secondary: 40, tertiary: 35, residential: 25, unclassified: 25,
+    living_street: 15, service: 15, motorway_link: 40, trunk_link: 35, primary_link: 30, secondary_link: 30, tertiary_link: 25, busway: 35 };
+  const inside = ([x, y]) => x > 0 && y > 0 && x < W && y < H;
   for (const r of roads) {
     const t = r.wy.tags;
-    if (!isCar(t) || t.highway === 'service' && hash01(r.wy.id) > 0.3) continue;
+    if (!isCar(t) || t.access === 'no' || (t.highway === 'service' && hash01(r.wy.id) > 0.25)) continue;
     const rw = roadWidth(t);
-    const lanes = Math.max(1, Math.min(6, parseInt(t.lanes) || Math.round(rw / 3.4)));
-    const oneway = t.oneway === 'yes';
-    for (let l = 0; l < lanes; l++) {
-      const off = -rw / 2 + (rw / lanes) * (l + 0.5);
-      const forward = oneway ? true : off > 0 === false; // right-hand traffic
-      alongPolyline(r.pts, 7.5, (x, y, dx, dy, k) => {
-        const sd = r.wy.id * 977 + l * 131 + k;
-        if (hash01(sd) > 0.16) return;
-        const cx = x - dy * off, cy = y + dx * off;
-        if (coarse.get(cx, cy) !== G.ROAD) return;
-        const ang = Math.atan2(dy, dx) + (forward ? 0 : Math.PI);
-        cars.push([+cx.toFixed(2), +cy.toFixed(2), +ang.toFixed(3), Math.floor(hash01(sd + 1) * CAR_COLORS), hash01(sd + 2) > 0.85 ? 6.5 : 4.5]);
-      }, 6);
+    const nLanes = Math.max(1, Math.min(6, parseInt(t.lanes) || Math.round(rw / 3.4)));
+    const oneway = t.oneway === 'yes' || t.junction === 'roundabout';
+    const speed = parseFloat(t.maxspeed) || SPEED[t.highway] || 30;
+    for (let l = 0; l < nLanes; l++) {
+      const off = -rw / 2 + (rw / nLanes) * (l + 0.5);
+      const forward = oneway ? true : off >= 0; // right-hand traffic: lanes right of the way's direction go forward
+      // offset polyline
+      const pts = r.pts;
+      const line = [];
+      for (let i = 0; i < pts.length; i++) {
+        const p0 = pts[Math.max(0, i - 1)], p1 = pts[Math.min(pts.length - 1, i + 1)];
+        const dx = p1[0] - p0[0], dy = p1[1] - p0[1], L = Math.hypot(dx, dy) || 1;
+        line.push([pts[i][0] + (dy / L) * off, pts[i][1] - (dx / L) * off]);
+      }
+      if (!forward) line.reverse();
+      // keep the parts inside the map, cut into pieces
+      let piece = [], len = 0;
+      const flush = () => {
+        if (piece.length >= 2 && len > 25) lanes.push([speed, ...piece.flatMap(([x, y]) => [+x.toFixed(1), +y.toFixed(1)])]);
+        piece = []; len = 0;
+      };
+      for (let i = 0; i < line.length; i++) {
+        if (!inside(line[i])) { flush(); continue; }
+        if (piece.length) len += Math.hypot(line[i][0] - piece.at(-1)[0], line[i][1] - piece.at(-1)[1]);
+        piece.push(line[i]);
+        if (len > 300 && i < line.length - 1) { const last = piece.at(-1); flush(); piece = [last]; }
+      }
+      flush();
     }
   }
   for (const a of byClass.get(G.PARKING)) {
@@ -603,19 +624,27 @@ export async function buildScene(osm, bbox, outDir) {
   const buckets = new Map();
   const bucket = (x, y) => {
     const k = `${Math.min(chunksX - 1, Math.max(0, Math.floor(x / CM)))}_${Math.min(chunksY - 1, Math.max(0, Math.floor(y / CM)))}`;
-    if (!buckets.has(k)) buckets.set(k, { buildings: [], roofProps: [], trees: [], cars: [], lamps: [] });
+    if (!buckets.has(k)) buckets.set(k, { buildings: [], roofProps: [], trees: [], cars: [], lamps: [], lanes: [], labels: [] });
     return buckets.get(k);
   };
   buildings.forEach((b, i) => {
     b.id = i + 1;
     let cx = 0, cy = 0;
     for (const [x, y] of b.r[0]) { cx += x; cy += y; }
-    bucket(cx / b.r[0].length, cy / b.r[0].length).buildings.push(b);
+    cx /= b.r[0].length; cy /= b.r[0].length;
+    const bk = bucket(cx, cy);
+    bk.buildings.push(b);
+    // landmark labels: named buildings, ranked by height and fame
+    if (b.i?.name && b.h > 12) {
+      const rank = b.h + (b.i.wikipedia ? 150 : 0) + (b.i.tourism ? 80 : 0) + (b.i.historic ? 40 : 0);
+      bk.labels.push([+cx.toFixed(1), +cy.toFixed(1), +b.h.toFixed(1), b.id, Math.round(rank)]);
+    }
   });
   for (const p of roofProps) bucket(p[0], p[1]).roofProps.push(p);
   for (const t of treeList) bucket(t[0], t[1]).trees.push(t);
   for (const c of cars) bucket(c[0], c[1]).cars.push(c);
   for (const l of lamps) bucket(l[0], l[1]).lamps.push(l);
+  for (const ln of lanes) { const m = Math.floor((ln.length - 1) / 4) * 2 + 1; bucket(ln[m], ln[m + 1]).lanes.push(ln); }
   await fs.rm(path.join(outDir, 'chunks'), { recursive: true, force: true });
   await fs.mkdir(path.join(outDir, 'chunks'), { recursive: true });
   for (const [k, v] of buckets) await fs.writeFile(path.join(outDir, 'chunks', `${k}.json`), JSON.stringify(v));
@@ -633,7 +662,7 @@ export async function buildScene(osm, bbox, outDir) {
   };
   await fs.writeFile(path.join(outDir, 'scene.json'), JSON.stringify(scene));
   await fs.rm(path.join(outDir, 'ground.png'), { force: true });
-  return { buildings: buildings.length, trees: treeList.length, cars: cars.length, roofProps: roofProps.length, W, H };
+  return { buildings: buildings.length, trees: treeList.length, cars: cars.length, lanes: lanes.length, roofProps: roofProps.length, W, H };
 }
 
 // Walk a polyline, calling fn(x, y, dirx, diry, k) every `step` metres (skipping `skipEnds` metres at both ends).
